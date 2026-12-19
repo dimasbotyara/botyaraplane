@@ -8,5 +8,5 @@ The package is split into small modules:
 * :mod:`botyaraplane.ui`       — buttons, sliders, cursor, toasts
 """
 
-__version__ = "0.1.1"
+__version__ = "0.1.2"
 __all__ = ["__version__"]

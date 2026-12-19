@@ -131,7 +131,7 @@ class Regressions(unittest.TestCase):
         self.assertEqual(scene.slowmo_scale, 1.0)
 
     def test_release_version_and_emote_lifetime(self):
-        self.assertEqual(__version__, '0.1.1')
+        self.assertEqual(__version__, '0.1.2')
         scene = PlayScene(self.app)
         scene._show_emote('emote_faceSad')
         self.assertEqual(scene.emotes[0].life, 3.0)
