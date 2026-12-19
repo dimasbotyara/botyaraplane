@@ -101,7 +101,7 @@ STRINGS: dict[str, dict[str, str]] = {
     "settings.reset": {"en": "RESET PROGRESS", "ru": "СБРОСИТЬ ПРОГРЕСС"},
     "settings.reset_q": {"en": "DELETE ALL PROGRESS?", "ru": "УДАЛИТЬ ВЕСЬ ПРОГРЕСС?"},
     "settings.reset_done": {"en": "progress wiped", "ru": "прогресс стёрт"},
-    "settings.hint": {"en": "ARROWS / MOUSE WHEEL CHANGE VALUES", "ru": "СТРЕЛКИ / КОЛЕСО МЫШИ МЕНЯЮТ ЗНАЧЕНИЯ"},
+    "settings.hint": {"en": "TAB: TABS  ·  ARROWS / WHEEL: VALUES", "ru": "TAB: ВКЛАДКИ  ·  СТРЕЛКИ / КОЛЕСО: ЗНАЧЕНИЯ"},
     "difficulty.easy": {"en": "EASY", "ru": "ЛЁГКАЯ"},
     "difficulty.normal": {"en": "NORMAL", "ru": "ОБЫЧНАЯ"},
     "difficulty.hard": {"en": "HARD", "ru": "ТЯЖЁЛАЯ"},

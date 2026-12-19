@@ -5,7 +5,7 @@ from __future__ import annotations
 # --------------------------------------------------------------------------------------
 # Display
 # --------------------------------------------------------------------------------------
-GAME_TITLE = "BOTYARA PLANE"
+GAME_TITLE = "botyaraplane"
 VIRTUAL_W = 800
 VIRTUAL_H = 480
 FPS = 60

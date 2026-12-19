@@ -195,6 +195,7 @@ class SettingsScene(OverlayScene):
 
     def cancel_reset(self) -> None:
         self.confirm = None
+        self.audio.suppress_hover()
 
     def do_reset(self) -> None:
         self.profile.reset()
@@ -202,6 +203,7 @@ class SettingsScene(OverlayScene):
         self.settings.touch()
         self.settings.save()
         self.confirm = None
+        self.audio.suppress_hover()
         self.flash_message = t("settings.reset_done")
         self.flash_timer = 2.5
         self.audio.play("ui_back", 0.9)
@@ -214,6 +216,13 @@ class SettingsScene(OverlayScene):
                 self.cancel_reset()
                 return True
             return self.confirm.handle_event(event, self.app)
+        # The rows and tabs have separate widget lists. Route Tab explicitly so
+        # keyboard users can always leave the Audio tab as well as mouse users.
+        if event.type == pygame.KEYDOWN and event.key == pygame.K_TAB:
+            direction = -1 if event.mod & pygame.KMOD_SHIFT else 1
+            self.switch_tab(TABS[(TABS.index(self.tab) + direction) % len(TABS)])
+            self.audio.play("ui_move", 0.5)
+            return True
         if self.rows.handle_event(event, self.app):
             return True
         return super().handle_event(event)

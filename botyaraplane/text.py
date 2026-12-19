@@ -93,7 +93,8 @@ class FontBook:
         if outline:
             ring = font.render(text, False, outline)
             w = outline_width
-            offsets = [(-w, 0), (w, 0), (0, -w), (0, w), (-w, -w), (w, -w), (-w, w), (w, w)]
+            offsets = [(dx, dy) for dx in range(-w, w + 1)
+                       for dy in range(-w, w + 1) if dx or dy]
             for dx, dy in offsets:
                 surface.blit(ring, (pad_x + dx, pad_y + dy))
         surface.blit(base, (pad_x, pad_y))
