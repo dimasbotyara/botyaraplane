@@ -20,6 +20,17 @@ python main.py
 Python 3.10+ is required. No other dependencies — NumPy is used **if** it happens to be
 installed (it only speeds up the music generator), and everything else ships in the repo.
 
+### Version 0.1.3
+* **Combo chains** — keep nailing PERFECT / EXCELLENT / BRILLIANT passes within
+  three seconds and a pink `x2` counter pops up right of the accolade; the levels
+  x3 / x5 / x8 / x12 drop +1 / +2 / +3 / +5 bonus stars.
+* **Crisper score digits** — the HUD now downsamples Kenney's 128px *Double*
+  fish-pack digits instead of upscaling the small 64px set.
+* **Friendlier emotes** — a touch smaller (40 px), anchored to the plane so they
+  follow it up and down, fading smoothly in and out over their three-second life
+  (and no dark box while fading).
+* Picking up the ⏳ slowmo now bursts violet particles around the plane.
+
 ### Version 0.1.2
 * **Scores speak Fish Pack now** — the in-flight counter and the game-over card render
   with Kenney's `hud_number_X.png` digits, drop shadow included.
@@ -64,6 +75,9 @@ installed (it only speeds up the music generator), and everything else ships in 
 * **Fish-Pack HUD** — the score is drawn with the gold Kenney fish-pack digits, while the
   star counter, biome badge and power-up timers stay in their chips.
 * **PERFECT passes** — thread the exact middle of a gap for a bonus point and a popup.
+* **Combo chains** — string those passes together inside a 3-second window: the
+  accolade grows an `xN` counter, and reaching x3 / x5 / x8 / x12 pays out
+  +1 / +2 / +3 / +5 bonus stars.
 * **Three power-ups** — 🛡 shield (eats one crash), ⏳ hourglass (slows the world down),
   🧲 magnet (pulls every star towards you).
 * **Stars** in bronze / silver / gold, spawned in clusters; they are the currency.

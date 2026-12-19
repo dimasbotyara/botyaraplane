@@ -150,14 +150,19 @@ class Assets:
             self._hud[key] = cached
         return cached
 
+    @staticmethod
+    def hud_digit_gap(digit: pygame.Surface) -> int:
+        """Kerning between HUD digits, proportional to their rendered height."""
+        return max(2, round(digit.get_height() * 0.07))
+
     def hud_number_width(self, value: int | str, scale: float) -> int:
         """Rendered width of ``value`` in HUD digits at ``scale`` (with kerning)."""
         text = str(value)
         if not text:
             return 0
-        gap = max(1, round(3 * scale))
-        widths = [self.hud_digit(char, scale).get_width() for char in text]
-        return sum(widths) + gap * (len(widths) - 1)
+        digits = [self.hud_digit(char, scale) for char in text]
+        gap = self.hud_digit_gap(digits[0])
+        return sum(d.get_width() for d in digits) + gap * (len(digits) - 1)
 
     # ------------------------------------------------------------------ letters/digits
     def letter(self, char: str) -> pygame.Surface | None:
