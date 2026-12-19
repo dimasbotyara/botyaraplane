@@ -1,14 +1,23 @@
 #!/usr/bin/env python3
-"""Dev helper: render every screen head-less and dump PNGs.
+"""Dev helper: render every menu and gameplay moment head-less and dump PNGs.
 
-    python tools/screenshots.py [outdir]
+    python tools/screenshots.py              # regenerate docs/screenshots/
+    python tools/screenshots.py out/dir      # or any other folder
 
-Used while building the UI (and handy for the README).
+The images are embedded in README.md / README.ru.md, so re-run this script
+after any UI change and commit the refreshed shots. It is deliberately kept in
+the repository: everything it captures (menus, settings tabs, the hangar, a
+staged flight with power-ups, pause, game over, a toast) is rendered from the
+real scenes, so the README can never drift away from the actual interface.
+
+Everything is deterministic — dummy SDL drivers, fixed seeds and staged
+situations — so re-runs only change pixels you meant to change.
 """
 
 from __future__ import annotations
 
 import os
+import random
 import sys
 from pathlib import Path
 
@@ -23,7 +32,7 @@ os.environ.setdefault("BOTYARAPLANE_DATA_DIR", "/tmp/botyaraplane-shots")
 import pygame  # noqa: E402
 
 from botyaraplane.app import App  # noqa: E402
-from botyaraplane.constants import VIRTUAL_H, VIRTUAL_W  # noqa: E402
+from botyaraplane.constants import VIRTUAL_H, VIRTUAL_W, YELLOW  # noqa: E402
 
 
 def step(app: App, frames: int = 1, dt: float = 1 / 60) -> None:
@@ -39,7 +48,12 @@ def shoot(app: App, name: str, outdir: Path) -> None:
     app.toasts.draw(canvas, app, app.scenes[-1].toast_layout() if app.scenes else None)
     app.cursor.draw(canvas, app.mouse_pos)
     pygame.image.save(canvas, str(outdir / f"{name}.png"))
-    print("saved", name)
+    top = app.scenes[-1] if app.scenes else None
+    detail = type(top).__name__ if top else "-"
+    for attr in ("state", "score", "is_record"):
+        if top is not None and hasattr(top, attr):
+            detail += f" {attr}={getattr(top, attr)}"
+    print("saved", name, "→", detail)
 
 
 def seed_profile(app: App) -> None:
@@ -76,13 +90,36 @@ def seed_profile(app: App) -> None:
     profile.save()
 
 
+def stage_showcase(play) -> None:
+    """Turn the current flight into a README-worthy moment.
+
+    Jumps the score into the snow biome, wakes every power-up and drops a
+    PERFECT popup next to the plane — the HUD then shows the biome chip, the
+    power timers and the fish-pack score digits all at once.
+    """
+    from botyaraplane.i18n import t
+    from botyaraplane.scenes.play import FloatingText
+
+    play.score = 17
+    play._maybe_change_theme()          # -> snow fields, with its banner floater
+    play.powers["slowmo"] = 4.5
+    play.powers["magnet"] = 7.0
+    play.plane.shield = True
+    play.floaters.append(
+        FloatingText(t("play.perfect"), play.plane.x + 70, play.plane.y - 46, YELLOW)
+    )
+
+
 def main() -> int:
-    outdir = Path(sys.argv[1] if len(sys.argv) > 1 else "/tmp/shots")
+    outdir = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "docs" / "screenshots"
     outdir.mkdir(parents=True, exist_ok=True)
 
+    random.seed(11)  # deterministic backdrop, clouds and obstacle rolls
     app = App()
-    app.settings.show_fps = True
     seed_profile(app)
+
+    from botyaraplane.achievements import AWARDS_BY_KEY
+    from botyaraplane.i18n import achievement_text
     from botyaraplane.scenes.awards import AwardsScene
     from botyaraplane.scenes.hangar import HangarScene
     from botyaraplane.scenes.howto import HowToScene
@@ -92,6 +129,7 @@ def main() -> int:
     from botyaraplane.scenes.records import RecordsScene
     from botyaraplane.scenes.settings_scene import SettingsScene
 
+    # ---------------------------------------------------------------- menus
     app.push(MenuScene(app))
     app.mouse_pos = (400, 228)
     step(app, 90)
@@ -131,12 +169,9 @@ def main() -> int:
     shoot(app, "09_howto", outdir)
     app.pop()
 
-    # gameplay -------------------------------------------------------------
-    import random
-
+    # ------------------------------------------------------------- gameplay
     from playtest import autopilot  # same folder
 
-    random.seed(11)
     play = PlayScene(app)
     app.push(play)
     step(app, 40)
@@ -150,6 +185,15 @@ def main() -> int:
             break
     shoot(app, "11_playing", outdir)
 
+    # a staged showcase: snow biome + every power-up + a PERFECT popup
+    stage_showcase(play)
+    for _ in range(50):
+        autopilot(play)
+        step(app, 1)
+        if play.state not in ("ready", "playing"):
+            break
+    shoot(app, "14_snow_powerups", outdir)
+
     app.push(PauseScene(app, play))
     step(app, 20)
     shoot(app, "12_pause", outdir)
@@ -160,8 +204,20 @@ def main() -> int:
         step(app, 1)
         if play.state == "over":
             break
+    play.is_record = True  # stage the NEW BEST ribbon for the README shot
     step(app, 40)
     shoot(app, "13_game_over", outdir)
+
+    # ---------------------------------------------------------------- toast
+    app.replace(MenuScene(app))
+    award = AWARDS_BY_KEY["globetrotter"]
+    app.toast(
+        achievement_text("globetrotter", "name"),
+        achievement_text("globetrotter", "desc"),
+        icon=award.icon,
+    )
+    step(app, 8)
+    shoot(app, "15_menu_toast", outdir)
 
     print("score:", play.score, "stars:", play.stars, "state:", play.state)
     return 0

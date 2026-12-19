@@ -20,6 +20,17 @@ python main.py
 Python 3.10+ is required. No other dependencies — NumPy is used **if** it happens to be
 installed (it only speeds up the music generator), and everything else ships in the repo.
 
+### Version 0.1.2
+* **Scores speak Fish Pack now** — the in-flight counter and the game-over card render
+  with Kenney's `hud_number_X.png` digits, drop shadow included.
+* **Decor is nailed to the ground** — foliage scrolls with the terrain and its base
+  follows every hill of the ground silhouette, so nothing floats in the air any more.
+* **Clouds can no longer show a dark box** — puffs are built from a white-transparent
+  source with the opacity baked into the per-pixel alpha (no `set_alpha` anywhere), plus
+  a fallback downscaler for pygame builds whose `smoothscale` eats alpha.
+* `tools/screenshots.py` now regenerates **every screenshot below** head-less, with
+  staged situations (biome switch, power-ups, toast, NEW RECORD card).
+
 ### Version 0.1.1
 * Kenney foliage decor now shifts with each biome and is purely visual (no collisions).
 * The How to Fly menu shows Kenney keyboard prompts; clouds are now clean, antialiased puffs.
@@ -47,9 +58,11 @@ installed (it only speeds up the music generator), and everything else ships in 
 ### Flight
 * **Five biomes** — Green Hills → Dusty Canyon → Snow Fields → Ice Peaks → Grey Rocks.
   They rotate every 8 rocks, each with its own ground tiles, rock sprites, sky tint,
-  HUD accent and star colour.
+  HUD accent, star colour and matching foliage.
 * **Three difficulties** — easy / normal / hard change the gap size, scroll speed and how
   fast the world accelerates. Each keeps its own best score.
+* **Fish-Pack HUD** — the score is drawn with the gold Kenney fish-pack digits, while the
+  star counter, biome badge and power-up timers stay in their chips.
 * **PERFECT passes** — thread the exact middle of a gap for a bonus point and a popup.
 * **Three power-ups** — 🛡 shield (eats one crash), ⏳ hourglass (slows the world down),
   🧲 magnet (pulls every star towards you).
@@ -57,7 +70,11 @@ installed (it only speeds up the music generator), and everything else ships in 
 * **Medals** — bronze at 10 points, silver at 25, gold at 50, handed out on the
   game-over screen.
 
+![Get ready](docs/screenshots/10_get_ready.png)
+
 ![Gameplay](docs/screenshots/11_playing.png)
+
+![Snow fields with every power-up active](docs/screenshots/14_snow_powerups.png)
 
 ### Around the flight
 * **Main menu** with an animated backdrop, a live plane and a star/record badge.
@@ -73,11 +90,24 @@ installed (it only speeds up the music generator), and everything else ships in 
 * **Progress is saved** to `~/.local/share/botyaraplane/` (override with
   `BOTYARAPLANE_DATA_DIR`).
 
+Settings, one tab at a time:
+
+| | |
+| --- | --- |
+| ![Game tab](docs/screenshots/02_settings_game.png) | ![Audio tab](docs/screenshots/03_settings_audio.png) |
+| ![Video tab](docs/screenshots/04_settings_video.png) | ![Data tab](docs/screenshots/05_settings_data.png) |
+
+Everything else:
+
 | | |
 | --- | --- |
 | ![Hangar](docs/screenshots/06_hangar.png) | ![Records](docs/screenshots/07_records.png) |
-| ![Awards](docs/screenshots/08_awards.png) | ![Settings](docs/screenshots/02_settings_game.png) |
+| ![Awards](docs/screenshots/08_awards.png) | ![How to fly](docs/screenshots/09_howto.png) |
 | ![Pause](docs/screenshots/12_pause.png) | ![Game over](docs/screenshots/13_game_over.png) |
+
+An award toast sliding in over the menu:
+
+![Award toast](docs/screenshots/15_menu_toast.png)
 
 ---
 
@@ -92,16 +122,17 @@ botyaraplane/
   profile.py             records, stars, unlocks, lifetime stats
   achievements.py        the 12 award rules
   i18n.py                EN/RU strings
-  assets.py              lazy image / tile / font / sound cache
+  assets.py              lazy image / tile / font / sound cache (incl. HUD digits)
   text.py                pixel-font renderer (4 families × 4 roles, no antialiasing)
   audio.py, music.py     SFX dispatcher + a generated chiptune soundtrack
   ui/                    widgets, panels, the pixel cursor, toasts
-  world/                 parallax background, ground, rocks, stars, power-ups,
-                         particles, the plane itself, biome themes
+  world/                 parallax background, ground (+ terrain heightmap), rocks,
+                         stars, power-ups, particles, foliage anchored to the ground,
+                         the plane itself, biome themes
   scenes/                menu, play, pause, settings, hangar, records, awards, how-to
 tools/
   playtest.py            head-less autopilot that proves every difficulty is survivable
-  screenshots.py         head-less renderer for the screenshots above
+  screenshots.py         head-less renderer for every screenshot in this README
 ```
 
 A few details worth calling out:
@@ -112,9 +143,13 @@ A few details worth calling out:
   wing tip is genuinely your fault.
 * **Fair rock placement** — the first gap is always centred on the plane and consecutive
   gaps never jump further than one flap can cover.
+* **Terrain-aware scenery** — `Ground.top_at(x)` exposes the hilly silhouette of the
+  ground bitmap, and the foliage lines its base up with it (sampled across the sprite's
+  width) so decor is planted even on steep dips.
 * **No music files were shipped with the art packs**, so `music.py` synthesises the
-  soundtracks at start-up (menu and randomly selected flight themes): square lead, pulse arpeggio, triangle bass and noise drums,
-  rendered into a seamless loop (in a background thread when NumPy is missing).
+  soundtracks at start-up (menu and randomly selected flight themes): square lead, pulse
+  arpeggio, triangle bass and noise drums, rendered into a seamless loop (in a background
+  thread when NumPy is missing).
 * **The custom cursor** is drawn from the Kenney cursor pack and swaps between pointer,
   hand, grab and blocked states; the glyphs double as UI icons all over the interface.
 
@@ -122,10 +157,14 @@ A few details worth calling out:
 
 ```bash
 python tools/playtest.py 70     # autopilot: 3 difficulties × 3 seeds, must all survive
-python tools/screenshots.py out # re-render every screen head-less
+python tools/screenshots.py     # re-render every screen head-less into docs/screenshots/
+python tools/screenshots.py out # ...or into any other folder
 ```
 
-Both run with the dummy SDL drivers, so they work over SSH and in CI.
+Both run with the dummy SDL drivers, so they work over SSH and in CI. The screenshot
+script seeds the RNG and stages its situations (snow biome, full power-up HUD, NEW RECORD
+card, award toast), which keeps the README images stable — re-run it after any UI change
+and commit the refreshed PNGs.
 
 ---
 
@@ -133,6 +172,7 @@ Both run with the dummy SDL drivers, so they work over SSH and in CI.
 
 **Art & sound effects — [Kenney](https://kenney.nl), all CC0:**
 [Tappy Plane](https://kenney.nl/assets/tappy-plane) ·
+[Fish Pack](https://kenney.nl/assets/fish-pack) ·
 [Cursor Pixel Pack](https://kenney.nl/assets/cursor-pixel-pack) ·
 [Digital Audio](https://kenney.nl/assets/digital-audio) ·
 [Foliage Pack](https://kenney.nl/assets/foliage-pack) ·

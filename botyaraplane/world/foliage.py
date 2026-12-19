@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import random
+from typing import TYPE_CHECKING
 
 import pygame
 
@@ -10,6 +11,9 @@ from .. import paths
 from ..assets import assets
 from ..constants import GROUND_H, VIRTUAL_H, VIRTUAL_W
 from .themes import Theme, THEMES
+
+if TYPE_CHECKING:
+    from .ground import Ground
 
 # Picked from Kenney's foliage pack: trees, low plants, winter trees and rocky
 # outcrops. They are scenery only and deliberately never take part in collision.
@@ -23,10 +27,15 @@ FOLIAGE_BY_THEME = {
 
 
 class Foliage:
-    """A drifting line of non-blocking scenery anchored to the ground horizon."""
+    """A line of non-blocking scenery planted on the ground horizon.
 
-    def __init__(self, theme: Theme = THEMES[0]) -> None:
+    Decor is *pinned* to the terrain: it scrolls with the ground at the very
+    same speed and its base follows the hills via ``Ground.top_at``.
+    """
+
+    def __init__(self, theme: Theme = THEMES[0], ground: "Ground | None" = None) -> None:
         self.theme = theme
+        self.ground = ground
         # Cosmetic randomness must not alter deterministic obstacle/spawn rolls.
         self.random = random.Random()
         self.items: list[dict[str, float | int]] = []
@@ -46,18 +55,31 @@ class Foliage:
         self.theme = theme
 
     def update(self, dt: float, speed: float) -> None:
+        # Same speed as the ground: the decor stays planted instead of drifting.
         for item in self.items:
-            item["x"] = float(item["x"]) - speed * dt * 0.72
+            item["x"] = float(item["x"]) - speed * dt
         self.items = [item for item in self.items if float(item["x"]) > -100]
         right = max((float(item["x"]) for item in self.items), default=-100)
         while right < VIRTUAL_W + 160:
             right += self.random.uniform(130, 270)
             self.items.append(self._new_item(right))
 
+    # ------------------------------------------------------------------ draw
+    def _base_line(self, x: int, width: int) -> float:
+        """Lowest point of the terrain under the sprite, so it never floats."""
+        ground = self.ground
+        if ground is None:
+            return float(VIRTUAL_H - GROUND_H)
+        step = max(1, width // 4)
+        samples = list(range(x, x + width, step))
+        samples.append(x + width - 1)
+        return max(ground.top_at(column) for column in samples)
+
     def draw(self, surface: pygame.Surface) -> None:
-        ground_y = VIRTUAL_H - GROUND_H
         for item in self.items:
             number = int(item["number"])
             path = paths.FOLIAGE / "PNG" / "Default size" / f"foliagePack_{number:03d}.png"
             sprite = assets.scaled_by(path, float(item["scale"]))
-            surface.blit(sprite, (int(float(item["x"])), ground_y - sprite.get_height()))
+            x = int(float(item["x"]))
+            y = int(self._base_line(x, sprite.get_width())) - sprite.get_height()
+            surface.blit(sprite, (x, y))

@@ -50,6 +50,10 @@ POWER_COLORS = {
     "magnet": (255, 190, 90),
 }
 
+# Scores are drawn with the Kenney fish-pack HUD digits (hud_number_X.png).
+HUD_NUMBER_SCALE = 1.1     # big centred score while flying
+OVER_NUMBER_SCALE = 0.85   # score / best rows on the game-over card
+
 
 class FloatingText:
     __slots__ = ("text", "x", "y", "life", "color", "role")
@@ -91,8 +95,8 @@ class PlayScene(Scene):
         theme = theme_at(0)
 
         self.background = Background(theme)
-        self.foliage = Foliage(theme)
         self.ground = Ground(theme)
+        self.foliage = Foliage(theme, self.ground)
         self.field = ObstacleField(self.config, theme)
         self.particles = ParticleSystem(app.settings.particle_scale)
         self.plane = Plane(app.settings.plane)
@@ -500,21 +504,26 @@ class PlayScene(Scene):
 
     # -- HUD ---------------------------------------------------------------
     def _draw_number(self, surface: pygame.Surface, value: int, center: tuple[int, int], scale: float) -> None:
+        """Lay out Kenney fish-pack HUD digits with the game's soft drop shadow."""
         text = str(value)
-        widths = [assets.scaled_by(f"Numbers/number{c}.png", scale).get_width() for c in text]
-        total = sum(widths) + 2 * (len(text) - 1)
+        digits = [assets.hud_digit(char, scale) for char in text]
+        if not digits:
+            return
+        gap = max(1, round(3 * scale))
+        total = sum(d.get_width() for d in digits) + gap * (len(digits) - 1)
         x = center[0] - total // 2
-        for char, width in zip(text, widths):
-            digit = assets.scaled_by(f"Numbers/number{char}.png", scale)
+        baseline = center[1] + max(d.get_height() for d in digits) // 2
+        for digit in digits:
+            y = baseline - digit.get_height()
             ghost = digit.copy()
             ghost.fill((0, 0, 0, 110), special_flags=pygame.BLEND_RGBA_MULT)
-            surface.blit(ghost, (x + 3, center[1] - digit.get_height() // 2 + 4))
-            surface.blit(digit, (x, center[1] - digit.get_height() // 2))
-            x += width + 2
+            surface.blit(ghost, (x + 3, y + 4))
+            surface.blit(digit, (x, y))
+            x += digit.get_width() + gap
 
     def _draw_hud(self, surface: pygame.Surface) -> None:
         if self.state in ("playing", "dying", "ready"):
-            self._draw_number(surface, self.score, (VIRTUAL_W // 2, 54), 0.62)
+            self._draw_number(surface, self.score, (VIRTUAL_W // 2, 54), HUD_NUMBER_SCALE)
 
         # stars + power-ups (top left)
         star = assets.scaled_by("starGold.png", 0.55)
@@ -637,10 +646,14 @@ class PlayScene(Scene):
         left = panel.x + 172
         right_edge = panel.right - 24
         self.fonts.draw(surface, t("common.score"), (left, panel.y + 30), "tiny", INK_SOFT)
-        self._draw_number(surface, self.score, (right_edge - 52, panel.y + 56), 0.46)
+        score_w = assets.hud_number_width(self.score, OVER_NUMBER_SCALE)
+        self._draw_number(surface, self.score, (right_edge - score_w // 2, panel.y + 56),
+                          OVER_NUMBER_SCALE)
         self.fonts.draw(surface, t("common.best"), (left, panel.y + 92), "tiny", INK_SOFT)
-        self.fonts.draw(surface, str(self.profile.best_for(self.settings.difficulty)),
-                        (right_edge, panel.y + 84), "heading", INK, align="right", bold=True)
+        best = self.profile.best_for(self.settings.difficulty)
+        best_w = assets.hud_number_width(best, OVER_NUMBER_SCALE)
+        self._draw_number(surface, best, (right_edge - best_w // 2, panel.y + 96),
+                          OVER_NUMBER_SCALE)
 
         star = assets.scaled_by("starGold.png", 0.5)
         surface.blit(star, (left, panel.y + 126))

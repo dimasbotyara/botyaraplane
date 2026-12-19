@@ -10,6 +10,14 @@ from ..assets import assets
 from ..constants import VIRTUAL_H, VIRTUAL_W
 from .themes import Theme, THEMES
 
+# Rounded lobes that overlap into one silhouette, in unit coordinates.
+CLOUD_LOBES = (
+    (0.20, 0.62, 0.31, 0.46),
+    (0.40, 0.43, 0.38, 0.66),
+    (0.66, 0.55, 0.36, 0.53),
+    (0.84, 0.66, 0.27, 0.40),
+)
+
 
 class Cloud:
     __slots__ = ("x", "y", "scale", "speed", "alpha", "big")
@@ -26,37 +34,90 @@ class Cloud:
 class Background:
     """Three layers: tinted backdrop, far clouds, near clouds."""
 
-    _cloud_surfaces: dict[tuple[bool, int, int], pygame.Surface] = {}
+    _cloud_surfaces: dict[tuple[bool, int, int, int], pygame.Surface] = {}
+    #: Set to False after the first puff proves this build mangles alpha in
+    #: ``smoothscale`` — the box-filter fallback then takes over (see below).
+    _smoothscale_keeps_alpha: bool = True
 
     @classmethod
-    def _cloud_image(cls, big: bool, scale: float) -> pygame.Surface:
-        """Build a clean, antialiased puff instead of enlarging the tiny 25px PNG."""
+    def _cloud_image(cls, big: bool, scale: float, alpha: int) -> pygame.Surface:
+        """Build a clean, antialiased puff instead of enlarging the tiny 25px PNG.
+
+        The silhouette is drawn at 3x and reduced once. Two pitfalls are handled
+        explicitly so a puff can never show up as a dark box:
+
+        * transparent pixels start as *white* with alpha 0, so downscaling can
+          never pull colour towards black (the classic dark-fringe bug);
+        * the per-cloud opacity is baked into the per-pixel alpha channel with
+          ``BLEND_RGBA_MULT`` — no ``set_alpha`` anywhere, whose interaction
+          with SRCALPHA surfaces differs between pygame builds.
+        """
         base_w, base_h = (82, 48) if big else (58, 36)
         width = max(1, round(base_w * scale))
         height = max(1, round(base_h * scale))
-        key = (big, width, height)
+        alpha = max(0, min(255, int(alpha)))
+        key = (big, width, height, alpha)
         cached = cls._cloud_surfaces.get(key)
         if cached is not None:
             return cached
 
         factor = 3
         source = pygame.Surface((base_w * factor, base_h * factor), pygame.SRCALPHA)
-        # Rounded lobes overlap into one silhouette. Drawing at 3x and reducing
-        # once leaves a polished edge without losing the game's playful style.
-        lobes = ((0.20, 0.62, 0.31, 0.46), (0.40, 0.43, 0.38, 0.66),
-                 (0.66, 0.55, 0.36, 0.53), (0.84, 0.66, 0.27, 0.40))
-        for cx, cy, rw, rh in lobes:
-            rect = pygame.Rect(round((cx-rw/2)*source.get_width()), round((cy-rh/2)*source.get_height()),
-                               round(rw*source.get_width()), round(rh*source.get_height()))
-            shadow_rect = rect.move(0, round(4 * factor))
-            pygame.draw.ellipse(source, (113, 155, 180, 72), shadow_rect)
-        for cx, cy, rw, rh in lobes:
-            rect = pygame.Rect(round((cx-rw/2)*source.get_width()), round((cy-rh/2)*source.get_height()),
-                               round(rw*source.get_width()), round(rh*source.get_height()))
+        source.fill((255, 255, 255, 0))  # white where nothing is drawn
+        rects = [
+            pygame.Rect(
+                round((cx - rw / 2) * source.get_width()),
+                round((cy - rh / 2) * source.get_height()),
+                round(rw * source.get_width()),
+                round(rh * source.get_height()),
+            )
+            for cx, cy, rw, rh in CLOUD_LOBES
+        ]
+        for rect in rects:
+            pygame.draw.ellipse(source, (113, 155, 180, 72), rect.move(0, round(4 * factor)))
+        for rect in rects:
             pygame.draw.ellipse(source, (255, 255, 255, 246), rect)
-        result = pygame.transform.smoothscale(source, (width, height))
+
+        if cls._smoothscale_keeps_alpha:
+            result = pygame.transform.smoothscale(source, (width, height))
+            if result.get_at((0, 0)).a != 0:
+                # This pygame build dropped the alpha channel: stop trusting it.
+                cls._smoothscale_keeps_alpha = False
+                result = cls._box_scale(source, (width, height))
+        else:
+            result = cls._box_scale(source, (width, height))
+
+        if alpha < 255:
+            result.fill((255, 255, 255, alpha), special_flags=pygame.BLEND_RGBA_MULT)
         cls._cloud_surfaces[key] = result
         return result
+
+    @staticmethod
+    def _box_scale(source: pygame.Surface, size: tuple[int, int]) -> pygame.Surface:
+        """Area-average downscale used only when smoothscale eats the alpha."""
+        sw, sh = source.get_size()
+        tw, th = size
+        out = pygame.Surface(size, pygame.SRCALPHA)
+        step_x, step_y = sw / tw, sh / th
+        for ty in range(th):
+            y0 = int(ty * step_y)
+            y1 = max(y0 + 1, int((ty + 1) * step_y))
+            for tx in range(tw):
+                x0 = int(tx * step_x)
+                x1 = max(x0 + 1, int((tx + 1) * step_x))
+                red = green = blue = alpha_sum = count = 0
+                for yy in range(y0, y1):
+                    for xx in range(x0, x1):
+                        r, g, b, a = source.get_at((xx, yy))
+                        red += r
+                        green += g
+                        blue += b
+                        alpha_sum += a
+                        count += 1
+                if count:
+                    out.set_at((tx, ty),
+                               (red // count, green // count, blue // count, alpha_sum // count))
+        return out
 
     def __init__(self, theme: Theme = THEMES[0]) -> None:
         self.theme = theme
@@ -68,12 +129,15 @@ class Background:
     # ------------------------------------------------------------------ clouds
     def _new_cloud(self, x: float | None = None) -> Cloud:
         big = random.random() < 0.55
+        # Quantised so the puff cache stays tiny: 1/20 scale steps, 16-value alpha buckets.
+        scale = round(random.uniform(0.78, 1.35) if big else random.uniform(0.72, 1.28), 2)
+        alpha = random.randrange(6, 14) * 16
         return Cloud(
             x if x is not None else VIRTUAL_W + random.uniform(10, 260),
             random.uniform(20, VIRTUAL_H * 0.62),
-            random.uniform(0.78, 1.35) if big else random.uniform(0.72, 1.28),
+            scale,
             random.uniform(0.08, 0.30),
-            random.randint(90, 210),
+            alpha,
             big,
         )
 
@@ -104,11 +168,9 @@ class Background:
         surface.blit(sky, (x + VIRTUAL_W, 0))
 
         for cloud in self.clouds:
-            puff = self._cloud_image(cloud.big, cloud.scale)
-            if cloud.alpha < 255:
-                puff = puff.copy()
-                puff.set_alpha(cloud.alpha)
-            surface.blit(puff, (int(cloud.x), int(cloud.y)))
+            # per-pixel alpha only — never surface-level set_alpha
+            surface.blit(self._cloud_image(cloud.big, cloud.scale, cloud.alpha),
+                         (int(cloud.x), int(cloud.y)))
 
         tint = tuple(int(max(0, min(255, c))) for c in self.tint)
         if tint != (255, 255, 255):

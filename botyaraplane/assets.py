@@ -60,6 +60,7 @@ class Assets:
         self._nine: dict[tuple[str, int, int, int], pygame.Surface] = {}
         self._flipped: dict[int, pygame.Surface] = {}
         self._inverted: dict[tuple[int, int], pygame.Surface] = {}
+        self._hud: dict[tuple[str, int], pygame.Surface] = {}
 
     # ------------------------------------------------------------------ images
     def image(self, path: str | Path) -> pygame.Surface:
@@ -123,6 +124,40 @@ class Assets:
         out.blit(alpha, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
         self._inverted[key] = out
         return out
+
+    # ------------------------------------------------------------------ HUD digits
+    def hud_digit(self, char: str, scale: float) -> pygame.Surface:
+        """A Kenney fish-pack HUD digit (``hud_number_3.png``), cropped to its
+        glyph box and scaled — the game's score display style."""
+        char = str(char)
+        if not char.isdigit():
+            raise ValueError(f"not a digit: {char!r}")
+        # Quantise the scale so the cache stays small: 1/64 steps are plenty.
+        step = max(1, round(float(scale) * 64))
+        key = (char, step)
+        cached = self._hud.get(key)
+        if cached is None:
+            sprite = self.image(paths.FISH_HUD / f"hud_number_{char}.png")
+            box = sprite.get_bounding_rect()
+            factor = step / 64
+            target = (max(1, round(box.w * factor)), max(1, round(box.h * factor)))
+            glyph = sprite.subsurface(box)
+            cached = (
+                glyph
+                if glyph.get_size() == target
+                else pygame.transform.smoothscale(glyph, target)
+            )
+            self._hud[key] = cached
+        return cached
+
+    def hud_number_width(self, value: int | str, scale: float) -> int:
+        """Rendered width of ``value`` in HUD digits at ``scale`` (with kerning)."""
+        text = str(value)
+        if not text:
+            return 0
+        gap = max(1, round(3 * scale))
+        widths = [self.hud_digit(char, scale).get_width() for char in text]
+        return sum(widths) + gap * (len(widths) - 1)
 
     # ------------------------------------------------------------------ letters/digits
     def letter(self, char: str) -> pygame.Surface | None:
