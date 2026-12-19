@@ -23,7 +23,7 @@ from ..constants import (
 from ..i18n import t
 from ..ui import Button, IconButton, WidgetList, draw_soft_rect
 from .base import Scene
-from .common import Backdrop, draw_word
+from .common import Backdrop
 
 
 class MenuScene(Scene):
@@ -122,8 +122,11 @@ class MenuScene(Scene):
                        border_color=(*PAPER, 230))
         draw_soft_rect(surface, plaque.inflate(-14, -14), (0, 0, 0, 0), radius=14,
                        border=2, border_color=(*YELLOW, 90))
-        draw_word(surface, "BOTYARA", (VIRTUAL_W // 2, 76), 0.58, wave=self.time * 2.0, amplitude=4.0)
-        draw_word(surface, "PLANE", (VIRTUAL_W // 2, 122), 0.46, wave=self.time * 2.0 + 1.1, amplitude=3.0)
+        for word, y in (("BOTYARA", 73), ("PLANE", 121)):
+            self.fonts.draw(surface, word, (VIRTUAL_W // 2, y), "title", (174, 226, 245),
+                            align="center", valign="center", bold=True, outline=INK,
+                            outline_width=2, shadow=(12, 18, 32), shadow_offset=(3, 4),
+                            scale=self.fonts.fit_scale(word, "title", 450, bold=True))
         tagline = t("menu.tagline")
         self.fonts.draw(
             surface, tagline, (VIRTUAL_W // 2, 170), "body", WHITE,
@@ -151,9 +154,9 @@ class MenuScene(Scene):
     def _draw_footer(self, surface: pygame.Surface) -> None:
         self.fonts.draw(
             surface, f"v{__version__}", (12, VIRTUAL_H - 20), "tiny", WHITE,
-            outline=INK, outline_width=2,
+            outline=INK, outline_width=1,
         )
         self.fonts.draw(
             surface, "ART & SFX: KENNEY · CC0", (VIRTUAL_W - 12, VIRTUAL_H - 20), "tiny", WHITE,
-            align="right", outline=INK, outline_width=2,
+            align="right", outline=INK, outline_width=1,
         )

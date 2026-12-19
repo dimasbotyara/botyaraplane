@@ -31,7 +31,7 @@ SOUND_FILES = {
     "ui_move": "tone1.ogg",
     "ui_click": "twoTone1.ogg",
     "ui_back": "lowRandom.ogg",
-    "ui_toggle": "zapTwoTone.ogg",
+    "ui_toggle": "tone1.ogg",
     "pause": "phaserDown1.ogg",
     "unpause": "phaserUp1.ogg",
     "ready": "highUp.ogg",

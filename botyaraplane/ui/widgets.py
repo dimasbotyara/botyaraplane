@@ -55,7 +55,7 @@ def draw_panel(
     panel = assets.nine_slice(PANEL_IMG, (rect.w, rect.h), 26)
     if alpha < 255:
         panel = panel.copy()
-        panel.set_alpha(alpha)
+        panel.fill((255, 255, 255, alpha), special_flags=pygame.BLEND_RGBA_MULT)
     surface.blit(panel, rect.topleft)
 
 
@@ -371,7 +371,7 @@ class OptionRow(Row):
         for index, x in ((ICON_CHEVRON_LEFT, self.rect.right - 226),
                          (ICON_CHEVRON_RIGHT, self.rect.right - 38)):
             arrow = assets.tile_inverted(index).copy()
-            arrow.set_alpha(alpha)
+            arrow.fill((255, 255, 255, alpha), special_flags=pygame.BLEND_RGBA_MULT)
             surface.blit(arrow, (x, self.rect.centery - 8))
 
 
@@ -462,8 +462,9 @@ class SliderRow(Row):
             self.setter(max(0.0, min(1.0, value)))
 
     def on_mouse_up(self, pos, app) -> bool:
+        was_pressed = self.pressed
         self.pressed = False
-        return True
+        return was_pressed
 
     def cursor_kind(self) -> str:
         return "grab" if self.pressed else "hand"
@@ -560,17 +561,23 @@ class WidgetList:
                     widget.on_activate(app)
                     return True
         elif event.type == pygame.MOUSEMOTION:
+            previous = self.focused
+            was_hovered = previous is not None and previous.hovered
+            dragging = next((w for w in self.widgets if w.pressed), None)
+            hovered = None
             for i, widget in enumerate(self.widgets):
                 widget.hovered = widget.hit(event.pos)
-                if widget.hovered and widget.focusable:
-                    if self.index != i:
-                        self.index = i
-                        if app is not None:
-                            app.audio.play("ui_move", 0.35)
-            if event.buttons[0]:
-                widget = self.focused
-                if widget is not None:
-                    widget.on_mouse_drag(event.pos, app)
+                if widget.hovered and widget.focusable and widget.enabled:
+                    hovered = i
+            if dragging is not None and event.buttons[0]:
+                dragging.on_mouse_drag(event.pos, app)
+            elif hovered is not None:
+                if self.index != hovered:
+                    self.index = hovered
+                    if app is not None:
+                        app.audio.play_hover()
+            elif was_hovered:
+                self.index = -1
         elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
             for i, widget in enumerate(self.widgets):
                 if widget.on_mouse_down(event.pos, app):
@@ -579,9 +586,19 @@ class WidgetList:
                     return True
         elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
             handled = False
-            for widget in self.widgets:
+            for widget in list(self.widgets):
+                was_pressed = widget.pressed
                 handled |= widget.on_mouse_up(event.pos, app)
+                # Dragging outside must not leave a mouse-focused button glowing.
+                if was_pressed and not widget.hit(event.pos) and self.focused is widget:
+                    self.index = -1
             return handled
+        elif event.type == pygame.WINDOWLEAVE:
+            focused = self.focused
+            if focused is not None and focused.hovered:
+                self.index = -1
+            for widget in self.widgets:
+                widget.hovered = False
         elif event.type == pygame.MOUSEWHEEL:
             widget = self.focused
             if widget is not None and widget.hovered:

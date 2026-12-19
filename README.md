@@ -1,5 +1,7 @@
 # ✈️ BOTYARA PLANE
 
+🌍 English | [Русский](README.ru.md)
+
 A big, loud, pixel-perfect Flappy-Bird-style game written in **Python + pygame** — only
 instead of a bird you fly a tiny biplane through five rotating biomes, grab stars, buy
 new planes in the hangar and chase medals.
@@ -8,7 +10,7 @@ new planes in the hangar and chase medals.
 
 ---
 
-## Quick start
+## 🚀 Quick start
 
 ```bash
 pip install pygame-ce     # or: pip install pygame
@@ -20,7 +22,7 @@ installed (it only speeds up the music generator), and everything else ships in 
 
 ---
 
-## Controls
+## 🎮 Controls
 
 | Action | Keys |
 | --- | --- |
@@ -28,6 +30,7 @@ installed (it only speeds up the music generator), and everything else ships in 
 | Pause / resume | `ESC` · `P` |
 | Navigate menus | `↑` `↓` `←` `→` · `W` `A` `S` `D` · `TAB` · mouse · mouse wheel |
 | Confirm / back | `ENTER` · `SPACE` / `ESC` |
+| Switch settings tabs | `TAB` / `SHIFT`+`TAB` |
 | Fullscreen | `F11` · `ALT`+`ENTER` |
 | Mute everything | `M` |
 
@@ -104,7 +107,7 @@ A few details worth calling out:
 * **Fair rock placement** — the first gap is always centred on the plane and consecutive
   gaps never jump further than one flap can cover.
 * **No music files were shipped with the art packs**, so `music.py` synthesises the
-  soundtrack at start-up: square lead, pulse arpeggio, triangle bass and noise drums,
+  soundtracks at start-up (menu and randomly selected flight themes): square lead, pulse arpeggio, triangle bass and noise drums,
   rendered into a seamless loop (in a background thread when NumPy is missing).
 * **The custom cursor** is drawn from the Kenney cursor pack and swaps between pointer,
   hand, grab and blocked states; the glyphs double as UI icons all over the interface.
@@ -120,7 +123,7 @@ Both run with the dummy SDL drivers, so they work over SSH and in CI.
 
 ---
 
-## Credits
+## 💛 Credits
 
 **Art & sound effects — [Kenney](https://kenney.nl), all CC0:**
 [Tappy Plane](https://kenney.nl/assets/tappy-plane) ·

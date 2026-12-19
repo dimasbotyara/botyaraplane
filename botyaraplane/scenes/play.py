@@ -68,6 +68,7 @@ class PlayScene(Scene):
 
     def __init__(self, app) -> None:
         super().__init__(app)
+        self.music = random.choice(("game", "game_alt"))
         self.config = DIFFICULTIES[app.settings.difficulty]
         self.theme_index = 0
         theme = theme_at(0)
@@ -89,6 +90,7 @@ class PlayScene(Scene):
         self.shield_saves = 0
         self.invuln = 0.0
         self.powers: dict[str, float] = {}
+        self.slowmo_scale = 1.0
         self.shake = 0.0
         self.flash = 0.0
         self.floaters: list[FloatingText] = []
@@ -163,9 +165,7 @@ class PlayScene(Scene):
     @property
     def speed(self) -> float:
         base = min(self.config["max_speed"], self.config["speed"] + self.score * SPEED_RAMP)
-        if "slowmo" in self.powers:
-            base *= SLOWMO_FACTOR
-        return base
+        return base * self.slowmo_scale
 
     def update(self, dt: float) -> None:
         self.hint_phase += dt
@@ -177,6 +177,13 @@ class PlayScene(Scene):
             if self.powers[key] <= 0:
                 del self.powers[key]
                 self.audio.play("ui_toggle", 0.4)
+
+        target = SLOWMO_FACTOR if "slowmo" in self.powers else 1.0
+        # Restore speed smoothly over roughly one second after the power expires.
+        if target < self.slowmo_scale:
+            self.slowmo_scale = target
+        else:
+            self.slowmo_scale = min(target, self.slowmo_scale + (1.0 - SLOWMO_FACTOR) * dt)
 
         for floater in list(self.floaters):
             floater.life -= dt
@@ -512,7 +519,7 @@ class PlayScene(Scene):
                 floater.text, floater.role, floater.color, outline=INK, outline_width=2, bold=True
             )
             ghost = text.copy()
-            ghost.set_alpha(int(255 * alpha))
+            ghost.fill((255, 255, 255, int(255 * alpha)), special_flags=pygame.BLEND_RGBA_MULT)
             surface.blit(ghost, ghost.get_rect(center=(int(floater.x), int(floater.y))))
 
     def _draw_ready(self, surface: pygame.Surface) -> None:

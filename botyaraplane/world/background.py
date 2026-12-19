@@ -76,7 +76,7 @@ class Background:
             puff = assets.scaled_by(name, cloud.scale)
             if cloud.alpha < 255:
                 puff = puff.copy()
-                puff.set_alpha(cloud.alpha)
+                puff.fill((255, 255, 255, cloud.alpha), special_flags=pygame.BLEND_RGBA_MULT)
             surface.blit(puff, (int(cloud.x), int(cloud.y)))
 
         tint = tuple(int(max(0, min(255, c))) for c in self.tint)

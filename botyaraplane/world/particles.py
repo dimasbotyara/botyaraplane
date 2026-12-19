@@ -116,7 +116,7 @@ class ParticleSystem:
                 scale = particle.size * (1.6 - ratio)
                 sprite = assets.scaled_by(particle.sprite, max(0.12, scale))
                 ghost = sprite.copy()
-                ghost.set_alpha(int(190 * ratio))
+                ghost.fill((255, 255, 255, int(190 * ratio)), special_flags=pygame.BLEND_RGBA_MULT)
                 surface.blit(ghost, (particle.x - sprite.get_width() / 2,
                                      particle.y - sprite.get_height() / 2))
             else:

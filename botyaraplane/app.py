@@ -116,6 +116,7 @@ class App:
         if not self.scenes:
             return
         scene = self.scenes.pop()
+        self.audio.suppress_hover()
         scene.on_exit()
         if self.scenes:
             self.scenes[-1].on_resume()
@@ -123,11 +124,13 @@ class App:
         self.fade = 0.8
 
     def replace(self, scene) -> None:
+        self.audio.suppress_hover()
         while self.scenes:
             self.scenes.pop().on_exit()
         self.push(scene)
 
     def pop_to_root(self) -> None:
+        self.audio.suppress_hover()
         while len(self.scenes) > 1:
             self.scenes.pop().on_exit()
         if self.scenes:
@@ -140,6 +143,22 @@ class App:
             if getattr(scene, "music", None):
                 self.audio.play_music(scene.music)
                 return
+
+    def _sync_caption(self) -> None:
+        scene = self.scene
+        name = type(scene).__name__ if scene else "MenuScene"
+        labels = {"SettingsScene": "Settings", "HangarScene": "Hangar",
+                  "RecordsScene": "Records", "AwardsScene": "Awards",
+                  "HowToScene": "How to fly", "PauseScene": "Paused"}
+        if name == "PlayScene":
+            state = getattr(scene, "state", "ready")
+            label = "Game over" if state in ("dying", "over") else "Flying"
+            detail = f"{label} · {self.settings.plane}"
+        else:
+            detail = labels.get(name, "")
+        caption = f"{GAME_TITLE} — {detail}" if detail else GAME_TITLE
+        if pygame.display.get_caption()[0] != caption:
+            pygame.display.set_caption(caption)
 
     # ------------------------------------------------------------------ helpers
     def toast(self, title: str, subtitle: str = "", icon: int | None = None, color=None) -> None:
@@ -207,6 +226,7 @@ class App:
         return event
 
     def _update(self, dt: float) -> None:
+        self._sync_caption()
         self.fade = max(0.0, self.fade - dt * 4.5)
         self.toasts.update(dt)
         start = self._lowest_visible()

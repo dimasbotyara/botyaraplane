@@ -14,6 +14,7 @@ from .settings import Settings
 class Audio:
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
+        self.hover_silenced_until = 0
         self.music = MusicPlayer()
         self.available = pygame.mixer.get_init() is not None
         if self.available:
@@ -35,6 +36,8 @@ class Audio:
     def play(self, name: str, volume: float = 1.0) -> None:
         if not self.available:
             return
+        if name in ("ui_move", "ui_click"):
+            volume *= 0.25
         gain = self.sfx_gain * volume
         if gain <= 0.004:
             return
@@ -46,6 +49,13 @@ class Audio:
             return
         sound.set_volume(min(1.0, gain))
         channel.play(sound)
+
+    def suppress_hover(self, seconds: float = 1.0) -> None:
+        self.hover_silenced_until = pygame.time.get_ticks() + int(seconds * 1000)
+
+    def play_hover(self) -> None:
+        if pygame.time.get_ticks() >= self.hover_silenced_until:
+            self.play("ui_move", 0.35)
 
     def play_any(self, names: tuple[str, ...], volume: float = 1.0) -> None:
         self.play(random.choice(names), volume)
