@@ -50,9 +50,15 @@ POWER_COLORS = {
     "magnet": (255, 190, 90),
 }
 
-# Scores are drawn with the Kenney fish-pack HUD digits (hud_number_X.png).
-HUD_NUMBER_SCALE = 1.1     # big centred score while flying
-OVER_NUMBER_SCALE = 0.85   # score / best rows on the game-over card
+# Scores are drawn with the Kenney fish-pack HUD digits (hud_number_X.png),
+# sourced from the 128px Double set so they stay crisp when scaled.
+HUD_NUMBER_SCALE = 0.56    # ~44 px glyph: the big centred score while flying
+OVER_NUMBER_SCALE = 0.43   # ~34 px glyph: score / best rows on the game-over card
+
+COMBO_WINDOW = 3.0         # seconds a perfect-pass chain stays alive
+COMBO_REWARDS = {3: 1, 5: 2, 8: 3, 12: 5}   # combo level -> bonus stars
+COMBO_COLOR = (255, 120, 190)   # pink counter that pops next to the accolade
+EMOTE_SIZE = 40            # px — emotes read better a touch smaller than 48
 
 
 class FloatingText:
@@ -68,14 +74,15 @@ class FloatingText:
 
 
 class ActiveEmote:
-    """A brief decorative reaction, kept separate from gameplay/collision state."""
+    """A brief decorative reaction that rides along with the plane."""
 
-    __slots__ = ("name", "x", "y", "life", "duration", "style")
+    __slots__ = ("name", "dx", "dy", "rise", "life", "duration", "style")
 
-    def __init__(self, name: str, x: float, y: float, style: int) -> None:
+    def __init__(self, name: str, dx: float, dy: float, style: int) -> None:
         self.name = name
-        self.x = x
-        self.y = y
+        self.dx = dx            # offset from the plane, captured at spawn
+        self.dy = dy
+        self.rise = 0.0         # gentle float-up accumulated over the lifetime
         self.life = 3.0
         self.duration = 3.0
         self.style = style
@@ -118,6 +125,8 @@ class PlayScene(Scene):
         self.floaters: list[FloatingText] = []
         self.emotes: list[ActiveEmote] = []
         self._emote_cache: dict[tuple[int, str], pygame.Surface] = {}
+        self.combo = 0
+        self.combo_timer = 0.0
         self.is_record = False
         self.medal: str | None = None
         self.over_anim = 0.0
@@ -219,9 +228,13 @@ class PlayScene(Scene):
                 self.floaters.remove(floater)
         for emote in list(self.emotes):
             emote.life -= dt
-            emote.y -= 12 * dt
+            emote.rise += 12 * dt
             if emote.life <= 0:
                 self.emotes.remove(emote)
+        if self.combo > 0:
+            self.combo_timer -= dt
+            if self.combo_timer <= 0.0:
+                self.combo = 0
 
         if self.state == "ready":
             self._update_ready(dt)
@@ -267,14 +280,7 @@ class PlayScene(Scene):
                 self.score += 1
                 self.audio.play("perfect", 0.7)
                 self.particles.ring(pair.x + 54, pair.gap_center, (255, 230, 140), 12, 120)
-                accolade = self.reaction_rng.choice((
-                    ("play.perfect", YELLOW),
-                    ("play.excellent", (255, 160, 74)),
-                    ("play.brilliant", (94, 224, 210)),
-                ))
-                self.floaters.append(
-                    FloatingText(t(accolade[0]), self.plane.x + 60, self.plane.y - 30, accolade[1])
-                )
+                self._show_accolade()
                 if self.reaction_rng.random() < 0.05:
                     self._show_emote(self.reaction_rng.choice(("emote_star", "emote_stars", "emote_faceHappy", "emote_laugh")))
 
@@ -308,9 +314,44 @@ class PlayScene(Scene):
 
     def _show_emote(self, name: str) -> None:
         style = self.reaction_rng.choice((1, 2, 5))
-        self.emotes.append(ActiveEmote(name, self.plane.x + 28, self.plane.y - 34, style))
+        # Offsets, not absolutes: the emote re-anchors to the plane every frame.
+        self.emotes.append(ActiveEmote(name, 28, -34, style))
         # Avoid a pile-up if two independent surprise events land together.
         self.emotes = self.emotes[-3:]
+
+    def _register_combo(self) -> tuple[int, int]:
+        """Count a perfect pass into the running chain.
+
+        Returns ``(combo, bonus_stars)``: the chain continues while the previous
+        perfect landed less than ``COMBO_WINDOW`` seconds ago, and the levels in
+        ``COMBO_REWARDS`` drop a one-time star bonus (so a long chain pays out a
+        bounded total instead of farming stars per pass).
+        """
+        self.combo = self.combo + 1 if self.combo_timer > 0.0 else 1
+        self.combo_timer = COMBO_WINDOW
+        bonus = COMBO_REWARDS.get(self.combo, 0)
+        if bonus:
+            self.stars += bonus
+            self.audio.play("star_bronze", 0.5)
+        return self.combo, bonus
+
+    def _show_accolade(self) -> None:
+        """Popup the random perfect-pass accolade, combo counter and star bonus."""
+        accolade = self.reaction_rng.choice((
+            ("play.perfect", YELLOW),
+            ("play.excellent", (255, 160, 74)),
+            ("play.brilliant", (94, 224, 210)),
+        ))
+        combo, bonus = self._register_combo()
+        text = t(accolade[0])
+        width, _ = self.fonts.measure(text, "body", True)
+        x, y = self.plane.x + 60, self.plane.y - 30
+        self.floaters.append(FloatingText(text, x, y, accolade[1]))
+        if combo >= 2:
+            # the counter sits right of the accolade and floats up with it
+            self.floaters.append(FloatingText(f"x{combo}", x + width + 12, y, COMBO_COLOR))
+        if bonus:
+            self.floaters.append(FloatingText(f"+{bonus}", x, y + 26, YELLOW, "tiny"))
 
     def _collision_emote(self) -> None:
         roll = self.reaction_rng.random()
@@ -322,6 +363,10 @@ class PlayScene(Scene):
     def _apply_power(self, kind: str, x: float, y: float) -> None:
         color = POWER_COLORS.get(kind, WHITE)
         self.particles.ring(x, y, color, 16, 170)
+        if kind == "slowmo":
+            # a violet burst right around the plane to sell the time dilation
+            self.particles.ring(self.plane.x, self.plane.y, (166, 124, 255), 14, 130)
+            self.particles.sparkle(self.plane.x, self.plane.y, (200, 164, 255), 12)
         self.audio.play(kind if kind in ("shield", "slowmo", "magnet") else "ui_toggle", 0.8)
         if kind == "shield":
             self.plane.shield = True
@@ -509,7 +554,7 @@ class PlayScene(Scene):
         digits = [assets.hud_digit(char, scale) for char in text]
         if not digits:
             return
-        gap = max(1, round(3 * scale))
+        gap = assets.hud_digit_gap(digits[0])
         total = sum(d.get_width() for d in digits) + gap * (len(digits) - 1)
         x = center[0] - total // 2
         baseline = center[1] + max(d.get_height() for d in digits) // 2
@@ -586,6 +631,13 @@ class PlayScene(Scene):
             ghost.fill((255, 255, 255, int(255 * alpha)), special_flags=pygame.BLEND_RGBA_MULT)
             surface.blit(ghost, ghost.get_rect(center=(int(floater.x), int(floater.y))))
 
+    def _emote_center(self, emote: ActiveEmote) -> tuple[int, int]:
+        """Emotes ride the plane: spawn offset plus the gentle float-up."""
+        return (
+            int(self.plane.x + emote.dx),
+            int(self.plane.y + emote.dy - emote.rise),
+        )
+
     def _draw_emotes(self, surface: pygame.Surface) -> None:
         for emote in self.emotes:
             key = (emote.style, emote.name)
@@ -593,12 +645,17 @@ class PlayScene(Scene):
             if sprite is None:
                 source = assets.image(paths.EMOTES / f"Style {emote.style}" / f"{emote.name}.png")
                 # Nearest-neighbour scaling keeps the pack's pixel art sharp.
-                sprite = pygame.transform.scale(source, (48, 48))
+                sprite = pygame.transform.scale(source, (EMOTE_SIZE, EMOTE_SIZE))
                 self._emote_cache[key] = sprite
-            alpha = min(255, int(255 * min(1.0, emote.life / 0.45)))
+            age = emote.duration - emote.life
+            fade_in = min(1.0, age / 0.3)
+            fade_out = min(1.0, emote.life / 0.45)
+            alpha = max(0, min(255, int(255 * min(fade_in, fade_out))))
             faded = sprite.copy()
-            faded.set_alpha(alpha)
-            surface.blit(faded, faded.get_rect(center=(int(emote.x), int(emote.y))))
+            # Bake the fade into the per-pixel alpha: surface-level set_alpha
+            # shows up as a dark box on some pygame builds.
+            faded.fill((255, 255, 255, alpha), special_flags=pygame.BLEND_RGBA_MULT)
+            surface.blit(faded, faded.get_rect(center=self._emote_center(emote)))
 
     def _draw_ready(self, surface: pygame.Surface) -> None:
         banner = assets.scaled_by("UI/textGetReady.png", 0.8)

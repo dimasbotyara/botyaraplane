@@ -17,7 +17,9 @@ LETTERS = TAPPY / "Letters"
 NUMBERS = TAPPY / "Numbers"
 CURSORS = ASSETS / "kenney_cursor-pixel-pack" / "Tiles"
 AUDIO = ASSETS / "kenney_digital-audio" / "Audio"
-FISH_HUD = ASSETS / "kenney_fish-pack_2" / "PNG" / "Default"
+# The 128px "Double" variant: downscaling it keeps the score digits crisp,
+# while the 64px Default set goes soft as soon as the HUD scales it up.
+FISH_HUD = ASSETS / "kenney_fish-pack_2" / "PNG" / "Double"
 FONTS = ASSETS / "fonts"
 FOLIAGE = ASSETS / "kenney_foliage-pack"
 EMOTES = ASSETS / "kenney_emotes-pack" / "PNG" / "Pixel"

@@ -131,7 +131,7 @@ class Regressions(unittest.TestCase):
         self.assertEqual(scene.slowmo_scale, 1.0)
 
     def test_release_version_and_emote_lifetime(self):
-        self.assertEqual(__version__, '0.1.2')
+        self.assertEqual(__version__, '0.1.3')
         scene = PlayScene(self.app)
         scene._show_emote('emote_faceSad')
         self.assertEqual(scene.emotes[0].life, 3.0)
@@ -140,6 +140,56 @@ class Regressions(unittest.TestCase):
         scene._draw_emotes(surface)  # verifies selected-style asset path exists
         scene.update(3.1)
         self.assertFalse(scene.emotes)
+
+    def test_combo_chain_window_and_milestones(self):
+        from botyaraplane.scenes.play import COMBO_WINDOW
+        scene = PlayScene(self.app)
+        self.assertEqual(scene._register_combo(), (1, 0))
+        self.assertEqual(scene._register_combo(), (2, 0))
+        self.assertEqual(scene._register_combo(), (3, 1))  # first milestone
+        self.assertEqual(scene.stars, 1)
+        # the chain dies once the window runs out
+        scene.combo_timer = 0.05
+        scene.update(0.1)
+        self.assertEqual(scene.combo, 0)
+        self.assertEqual(scene._register_combo(), (1, 0))
+        self.assertEqual(scene.stars, 1)  # a fresh chain starts without a bonus
+        # milestones x3 / x5 / x8 pay once each; x2, x4, ... stay silent
+        scene.combo_timer = COMBO_WINDOW
+        bonuses = [scene._register_combo()[1] for _ in range(10)]  # combos 2..11
+        self.assertEqual(bonuses, [0, 1, 0, 2, 0, 0, 3, 0, 0, 0])
+
+    def test_emote_follows_plane_and_fades_cleanly(self):
+        scene = PlayScene(self.app)
+        scene._show_emote("emote_faceSad")
+        emote = scene.emotes[0]
+        # the emote re-anchors to the plane on every frame
+        scene.plane.y = 120.0
+        first = scene._emote_center(emote)
+        scene.plane.y = 320.0
+        second = scene._emote_center(emote)
+        self.assertEqual(second[1] - first[1], 200)
+        # exactly three seconds of life, with a float-up while it lives
+        self.assertEqual(emote.duration, 3.0)
+        scene.update(0.2)
+        self.assertGreater(emote.rise, 0.0)
+        self.assertLess(emote.life, 3.0)
+        # the fade must not paint a dark box: transparent corners stay untouched
+        emote.life = 0.2  # partially transparent, mid-fade-out
+        background = pygame.Surface((800, 480))
+        background.fill((255, 0, 255))
+        scene._draw_emotes(background)
+        cx, cy = scene._emote_center(emote)
+        self.assertEqual(background.get_at((cx - 19, cy - 19))[:3], (255, 0, 255))
+        self.assertNotEqual(background.get_at((cx, cy))[:3], (255, 0, 255))
+
+    def test_hud_digits_render_from_the_double_set(self):
+        from botyaraplane.assets import assets
+        digit = assets.hud_digit("0", 0.56)
+        self.assertTrue(40 <= digit.get_height() <= 46)  # ~44 px glyph
+        widths = [assets.hud_digit(c, 0.56).get_width() for c in "104"]
+        expected = sum(widths) + 2 * assets.hud_digit_gap(digit)
+        self.assertEqual(assets.hud_number_width(104, 0.56), expected)
 
     def test_alpha_multiplication_preserves_transparent_pixels(self):
         from botyaraplane.assets import assets

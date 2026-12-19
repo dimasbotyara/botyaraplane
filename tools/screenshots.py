@@ -32,7 +32,7 @@ os.environ.setdefault("BOTYARAPLANE_DATA_DIR", "/tmp/botyaraplane-shots")
 import pygame  # noqa: E402
 
 from botyaraplane.app import App  # noqa: E402
-from botyaraplane.constants import VIRTUAL_H, VIRTUAL_W, YELLOW  # noqa: E402
+from botyaraplane.constants import VIRTUAL_H, VIRTUAL_W  # noqa: E402
 
 
 def step(app: App, frames: int = 1, dt: float = 1 / 60) -> None:
@@ -93,21 +93,22 @@ def seed_profile(app: App) -> None:
 def stage_showcase(play) -> None:
     """Turn the current flight into a README-worthy moment.
 
-    Jumps the score into the snow biome, wakes every power-up and drops a
-    PERFECT popup next to the plane — the HUD then shows the biome chip, the
-    power timers and the fish-pack score digits all at once.
+    Jumps the score into the snow biome, wakes every power-up and fires the
+    real accolade/combo pipeline once — the shot then shows the biome chip,
+    the power timers, the fish-pack score digits and an "x2" combo counter.
     """
-    from botyaraplane.i18n import t
-    from botyaraplane.scenes.play import FloatingText
-
     play.score = 17
     play._maybe_change_theme()          # -> snow fields, with its banner floater
     play.powers["slowmo"] = 4.5
     play.powers["magnet"] = 7.0
     play.plane.shield = True
-    play.floaters.append(
-        FloatingText(t("play.perfect"), play.plane.x + 70, play.plane.y - 46, YELLOW)
-    )
+    # deterministic combo: two silent links, then the visible "x3 +1" popup
+    play.combo = 0
+    play.combo_timer = 0.0
+    play.reaction_rng.seed(7)
+    play._register_combo()
+    play._register_combo()
+    play._show_accolade()
 
 
 def main() -> int:
@@ -173,6 +174,7 @@ def main() -> int:
     from playtest import autopilot  # same folder
 
     play = PlayScene(app)
+    play.reaction_rng.seed(11)  # deterministic accolades / emotes during the run
     app.push(play)
     step(app, 40)
     shoot(app, "10_get_ready", outdir)
@@ -185,9 +187,15 @@ def main() -> int:
             break
     shoot(app, "11_playing", outdir)
 
-    # a staged showcase: snow biome + every power-up + a PERFECT popup
+    # let the run breathe first, then stage the showcase and shoot while its
+    # floaters are still fresh (they fade over 1.1 s)
+    for _ in range(45):
+        autopilot(play)
+        step(app, 1)
+        if play.state not in ("ready", "playing"):
+            break
     stage_showcase(play)
-    for _ in range(50):
+    for _ in range(10):
         autopilot(play)
         step(app, 1)
         if play.state not in ("ready", "playing"):
