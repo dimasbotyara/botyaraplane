@@ -2,6 +2,7 @@
 
 from .background import Background
 from .ground import Ground
+from .foliage import Foliage
 from .obstacles import ObstacleField, RockPair
 from .particles import ParticleSystem
 from .pickups import PowerUp, Star
@@ -11,6 +12,7 @@ from .themes import THEMES, Theme, theme_at
 __all__ = [
     "Background",
     "Ground",
+    "Foliage",
     "ObstacleField",
     "ParticleSystem",
     "Plane",

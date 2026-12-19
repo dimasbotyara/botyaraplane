@@ -42,6 +42,8 @@ STRINGS: dict[str, dict[str, str]] = {
     "play.get_ready": {"en": "GET READY", "ru": "ПРИГОТОВЬСЯ"},
     "play.tap": {"en": "CLICK OR SPACE TO FLY", "ru": "КЛИК ИЛИ ПРОБЕЛ — ВЗЛЁТ"},
     "play.perfect": {"en": "PERFECT!", "ru": "ИДЕАЛЬНО!"},
+    "play.excellent": {"en": "EXCELLENT!", "ru": "ОТЛИЧНО!"},
+    "play.brilliant": {"en": "BRILLIANT!", "ru": "БЛЕСТЯЩЕ!"},
     "play.new_best": {"en": "NEW RECORD!", "ru": "НОВЫЙ РЕКОРД!"},
     "play.shield_saved": {"en": "SHIELD SAVED YOU", "ru": "ЩИТ СПАС ТЕБЯ"},
     "play.game_over": {"en": "GAME OVER", "ru": "ИГРА ОКОНЧЕНА"},

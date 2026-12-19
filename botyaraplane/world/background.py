@@ -26,6 +26,38 @@ class Cloud:
 class Background:
     """Three layers: tinted backdrop, far clouds, near clouds."""
 
+    _cloud_surfaces: dict[tuple[bool, int, int], pygame.Surface] = {}
+
+    @classmethod
+    def _cloud_image(cls, big: bool, scale: float) -> pygame.Surface:
+        """Build a clean, antialiased puff instead of enlarging the tiny 25px PNG."""
+        base_w, base_h = (82, 48) if big else (58, 36)
+        width = max(1, round(base_w * scale))
+        height = max(1, round(base_h * scale))
+        key = (big, width, height)
+        cached = cls._cloud_surfaces.get(key)
+        if cached is not None:
+            return cached
+
+        factor = 3
+        source = pygame.Surface((base_w * factor, base_h * factor), pygame.SRCALPHA)
+        # Rounded lobes overlap into one silhouette. Drawing at 3x and reducing
+        # once leaves a polished edge without losing the game's playful style.
+        lobes = ((0.20, 0.62, 0.31, 0.46), (0.40, 0.43, 0.38, 0.66),
+                 (0.66, 0.55, 0.36, 0.53), (0.84, 0.66, 0.27, 0.40))
+        for cx, cy, rw, rh in lobes:
+            rect = pygame.Rect(round((cx-rw/2)*source.get_width()), round((cy-rh/2)*source.get_height()),
+                               round(rw*source.get_width()), round(rh*source.get_height()))
+            shadow_rect = rect.move(0, round(4 * factor))
+            pygame.draw.ellipse(source, (113, 155, 180, 72), shadow_rect)
+        for cx, cy, rw, rh in lobes:
+            rect = pygame.Rect(round((cx-rw/2)*source.get_width()), round((cy-rh/2)*source.get_height()),
+                               round(rw*source.get_width()), round(rh*source.get_height()))
+            pygame.draw.ellipse(source, (255, 255, 255, 246), rect)
+        result = pygame.transform.smoothscale(source, (width, height))
+        cls._cloud_surfaces[key] = result
+        return result
+
     def __init__(self, theme: Theme = THEMES[0]) -> None:
         self.theme = theme
         self.tint = list(theme.tint)
@@ -39,7 +71,7 @@ class Background:
         return Cloud(
             x if x is not None else VIRTUAL_W + random.uniform(10, 260),
             random.uniform(20, VIRTUAL_H * 0.62),
-            random.uniform(0.8, 2.4) if big else random.uniform(0.5, 1.4),
+            random.uniform(0.78, 1.35) if big else random.uniform(0.72, 1.28),
             random.uniform(0.08, 0.30),
             random.randint(90, 210),
             big,
@@ -72,11 +104,10 @@ class Background:
         surface.blit(sky, (x + VIRTUAL_W, 0))
 
         for cloud in self.clouds:
-            name = "puffLarge.png" if cloud.big else "puffSmall.png"
-            puff = assets.scaled_by(name, cloud.scale)
+            puff = self._cloud_image(cloud.big, cloud.scale)
             if cloud.alpha < 255:
                 puff = puff.copy()
-                puff.fill((255, 255, 255, cloud.alpha), special_flags=pygame.BLEND_RGBA_MULT)
+                puff.set_alpha(cloud.alpha)
             surface.blit(puff, (int(cloud.x), int(cloud.y)))
 
         tint = tuple(int(max(0, min(255, c))) for c in self.tint)

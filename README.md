@@ -20,6 +20,12 @@ python main.py
 Python 3.10+ is required. No other dependencies — NumPy is used **if** it happens to be
 installed (it only speeds up the music generator), and everything else ships in the repo.
 
+### Version 0.1.1
+* Kenney foliage decor now shifts with each biome and is purely visual (no collisions).
+* The How to Fly menu shows Kenney keyboard prompts; clouds are now clean, antialiased puffs.
+* Crashes, near-perfect moments and slow-motion recovery can trigger three-second emotes
+  (styles 1, 2 or 5). Perfect passes also roll between PERFECT, EXCELLENT and BRILLIANT.
+
 ---
 
 ## 🎮 Controls
@@ -128,7 +134,10 @@ Both run with the dummy SDL drivers, so they work over SSH and in CI.
 **Art & sound effects — [Kenney](https://kenney.nl), all CC0:**
 [Tappy Plane](https://kenney.nl/assets/tappy-plane) ·
 [Cursor Pixel Pack](https://kenney.nl/assets/cursor-pixel-pack) ·
-[Digital Audio](https://kenney.nl/assets/digital-audio)
+[Digital Audio](https://kenney.nl/assets/digital-audio) ·
+[Foliage Pack](https://kenney.nl/assets/foliage-pack) ·
+[Emotes](https://kenney.nl/assets/emotes) ·
+[Input Prompts Pixel](https://kenney.nl/assets/input-prompts)
 
 **Fonts** (all four are bundled in `assets/fonts/` with their licenses, all cover
 Latin **and** Cyrillic):
