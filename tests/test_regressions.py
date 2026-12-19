@@ -9,6 +9,7 @@ os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
 os.environ["BOTYARAPLANE_DATA_DIR"] = tempfile.mkdtemp()
 
 import pygame
+from botyaraplane import __version__
 from botyaraplane.app import App
 from botyaraplane.scenes.menu import MenuScene
 from botyaraplane.scenes.settings_scene import SettingsScene
@@ -128,6 +129,17 @@ class Regressions(unittest.TestCase):
         self.assertLess(scene.slowmo_scale, 1.0)
         scene.update(1.0)
         self.assertEqual(scene.slowmo_scale, 1.0)
+
+    def test_release_version_and_emote_lifetime(self):
+        self.assertEqual(__version__, '0.1.1')
+        scene = PlayScene(self.app)
+        scene._show_emote('emote_faceSad')
+        self.assertEqual(scene.emotes[0].life, 3.0)
+        self.assertIn(scene.emotes[0].style, (1, 2, 5))
+        surface = pygame.Surface((800, 480), pygame.SRCALPHA)
+        scene._draw_emotes(surface)  # verifies selected-style asset path exists
+        scene.update(3.1)
+        self.assertFalse(scene.emotes)
 
     def test_alpha_multiplication_preserves_transparent_pixels(self):
         from botyaraplane.assets import assets

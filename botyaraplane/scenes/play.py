@@ -8,6 +8,7 @@ import random
 import pygame
 
 from ..achievements import AWARDS_BY_KEY, evaluate
+from .. import paths
 from ..assets import assets
 from ..constants import (
     DIFFICULTIES,
@@ -34,7 +35,7 @@ from ..constants import (
 )
 from ..i18n import achievement_text, t
 from ..ui import Button, WidgetList, draw_dim, draw_panel, draw_soft_rect
-from ..world import Background, Ground, ObstacleField, ParticleSystem, Plane, theme_at
+from ..world import Background, Foliage, Ground, ObstacleField, ParticleSystem, Plane, theme_at
 from .base import Scene
 from .common import draw_word
 
@@ -62,6 +63,20 @@ class FloatingText:
         self.role = role
 
 
+class ActiveEmote:
+    """A brief decorative reaction, kept separate from gameplay/collision state."""
+
+    __slots__ = ("name", "x", "y", "life", "duration", "style")
+
+    def __init__(self, name: str, x: float, y: float, style: int) -> None:
+        self.name = name
+        self.x = x
+        self.y = y
+        self.life = 3.0
+        self.duration = 3.0
+        self.style = style
+
+
 class PlayScene(Scene):
     opaque = True
     music = "game"
@@ -69,11 +84,14 @@ class PlayScene(Scene):
     def __init__(self, app) -> None:
         super().__init__(app)
         self.music = random.choice(("game", "game_alt"))
+        # Cosmetic surprises use a private RNG so they never change obstacle rolls.
+        self.reaction_rng = random.Random()
         self.config = DIFFICULTIES[app.settings.difficulty]
         self.theme_index = 0
         theme = theme_at(0)
 
         self.background = Background(theme)
+        self.foliage = Foliage(theme)
         self.ground = Ground(theme)
         self.field = ObstacleField(self.config, theme)
         self.particles = ParticleSystem(app.settings.particle_scale)
@@ -94,6 +112,8 @@ class PlayScene(Scene):
         self.shake = 0.0
         self.flash = 0.0
         self.floaters: list[FloatingText] = []
+        self.emotes: list[ActiveEmote] = []
+        self._emote_cache: dict[tuple[int, str], pygame.Surface] = {}
         self.is_record = False
         self.medal: str | None = None
         self.over_anim = 0.0
@@ -177,6 +197,9 @@ class PlayScene(Scene):
             if self.powers[key] <= 0:
                 del self.powers[key]
                 self.audio.play("ui_toggle", 0.4)
+                # A tiny surprise when the world starts speeding back up.
+                if key == "slowmo" and self.reaction_rng.random() < 0.05:
+                    self._show_emote("emote_exclamation")
 
         target = SLOWMO_FACTOR if "slowmo" in self.powers else 1.0
         # Restore speed smoothly over roughly one second after the power expires.
@@ -190,6 +213,11 @@ class PlayScene(Scene):
             floater.y -= 34 * dt
             if floater.life <= 0:
                 self.floaters.remove(floater)
+        for emote in list(self.emotes):
+            emote.life -= dt
+            emote.y -= 12 * dt
+            if emote.life <= 0:
+                self.emotes.remove(emote)
 
         if self.state == "ready":
             self._update_ready(dt)
@@ -203,6 +231,7 @@ class PlayScene(Scene):
     def _update_ready(self, dt: float) -> None:
         speed = self.config["speed"] * 0.6
         self.background.update(dt, speed)
+        self.foliage.update(dt, speed)
         self.ground.update(dt, speed)
         self.plane.update(dt, None)
         self.particles.update(dt, speed * 0.4)
@@ -213,6 +242,7 @@ class PlayScene(Scene):
         self.distance += speed * dt / 10.0
 
         self.background.update(dt, speed)
+        self.foliage.update(dt, speed)
         self.ground.update(dt, speed)
         magnet = (self.plane.x, self.plane.y) if "magnet" in self.powers else None
         self.field.update(dt, speed, magnet, MAGNET_RADIUS)
@@ -233,9 +263,16 @@ class PlayScene(Scene):
                 self.score += 1
                 self.audio.play("perfect", 0.7)
                 self.particles.ring(pair.x + 54, pair.gap_center, (255, 230, 140), 12, 120)
+                accolade = self.reaction_rng.choice((
+                    ("play.perfect", YELLOW),
+                    ("play.excellent", (255, 160, 74)),
+                    ("play.brilliant", (94, 224, 210)),
+                ))
                 self.floaters.append(
-                    FloatingText(t("play.perfect"), self.plane.x + 60, self.plane.y - 30, YELLOW)
+                    FloatingText(t(accolade[0]), self.plane.x + 60, self.plane.y - 30, accolade[1])
                 )
+                if self.reaction_rng.random() < 0.05:
+                    self._show_emote(self.reaction_rng.choice(("emote_star", "emote_stars", "emote_faceHappy", "emote_laugh")))
 
         self._collect(dt)
         self._check_collisions()
@@ -246,6 +283,7 @@ class PlayScene(Scene):
             self.theme_index = wanted
             theme = theme_at(self.theme_index)
             self.background.set_theme(theme)
+            self.foliage.set_theme(theme)
             self.ground.set_theme(theme)
             self.field.set_theme(theme)
             self.biomes_seen.add(theme.key)
@@ -263,6 +301,19 @@ class PlayScene(Scene):
             self.floaters.append(FloatingText(f"+{star.value}", star.x, star.y - 10, star.color, "tiny"))
         for power in powers:
             self._apply_power(power.kind, power.x, power.y)
+
+    def _show_emote(self, name: str) -> None:
+        style = self.reaction_rng.choice((1, 2, 5))
+        self.emotes.append(ActiveEmote(name, self.plane.x + 28, self.plane.y - 34, style))
+        # Avoid a pile-up if two independent surprise events land together.
+        self.emotes = self.emotes[-3:]
+
+    def _collision_emote(self) -> None:
+        roll = self.reaction_rng.random()
+        if roll < 0.10:
+            self._show_emote("emote_faceAngry")
+        elif roll < 0.40:
+            self._show_emote("emote_faceSad")
 
     def _apply_power(self, kind: str, x: float, y: float) -> None:
         color = POWER_COLORS.get(kind, WHITE)
@@ -299,6 +350,7 @@ class PlayScene(Scene):
         self.shake = 0.9
         self.flash = 0.6
         self.audio.play("shield", 0.9)
+        self._collision_emote()
         self.particles.ring(self.plane.x, self.plane.y, (150, 220, 255), 18, 220)
         self.floaters.append(
             FloatingText(t("play.shield_saved"), self.plane.x + 20, self.plane.y - 44, (150, 220, 255), "tiny")
@@ -322,6 +374,7 @@ class PlayScene(Scene):
         self.flash = 1.0
         self.audio.play("crash", 0.9)
         self.audio.play("fall", 0.6)
+        self._collision_emote()
         self.particles.debris(self.plane.x, self.plane.y, (210, 90, 70), 18)
         if ground:
             self.plane.y = min(self.plane.y, self.ground.top - 10)
@@ -420,6 +473,7 @@ class PlayScene(Scene):
     def draw(self, surface: pygame.Surface) -> None:
         world = self.world_surface
         self.background.draw(world)
+        self.foliage.draw(world)
         self.field.draw(world)
         self.particles.draw(world)
         self.plane.draw(world)
@@ -437,6 +491,7 @@ class PlayScene(Scene):
             surface.blit(veil, (0, 0))
 
         self._draw_floaters(surface)
+        self._draw_emotes(surface)
         if self.state == "ready":
             self._draw_ready(surface)
         self._draw_hud(surface)
@@ -521,6 +576,20 @@ class PlayScene(Scene):
             ghost = text.copy()
             ghost.fill((255, 255, 255, int(255 * alpha)), special_flags=pygame.BLEND_RGBA_MULT)
             surface.blit(ghost, ghost.get_rect(center=(int(floater.x), int(floater.y))))
+
+    def _draw_emotes(self, surface: pygame.Surface) -> None:
+        for emote in self.emotes:
+            key = (emote.style, emote.name)
+            sprite = self._emote_cache.get(key)
+            if sprite is None:
+                source = assets.image(paths.EMOTES / f"Style {emote.style}" / f"{emote.name}.png")
+                # Nearest-neighbour scaling keeps the pack's pixel art sharp.
+                sprite = pygame.transform.scale(source, (48, 48))
+                self._emote_cache[key] = sprite
+            alpha = min(255, int(255 * min(1.0, emote.life / 0.45)))
+            faded = sprite.copy()
+            faded.set_alpha(alpha)
+            surface.blit(faded, faded.get_rect(center=(int(emote.x), int(emote.y))))
 
     def _draw_ready(self, surface: pygame.Surface) -> None:
         banner = assets.scaled_by("UI/textGetReady.png", 0.8)

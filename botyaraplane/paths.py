@@ -18,6 +18,9 @@ NUMBERS = TAPPY / "Numbers"
 CURSORS = ASSETS / "kenney_cursor-pixel-pack" / "Tiles"
 AUDIO = ASSETS / "kenney_digital-audio" / "Audio"
 FONTS = ASSETS / "fonts"
+FOLIAGE = ASSETS / "kenney_foliage-pack"
+EMOTES = ASSETS / "kenney_emotes-pack" / "PNG" / "Pixel"
+INPUT_PROMPTS = ASSETS / "kenney_input-prompts-pixel" / "Tiles"
 
 
 def data_dir() -> Path:

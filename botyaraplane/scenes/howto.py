@@ -6,6 +6,7 @@ import math
 
 import pygame
 
+from .. import paths
 from ..assets import assets
 from ..constants import (
     ICON_HOURGLASS,
@@ -24,7 +25,7 @@ from ..ui import draw_soft_rect
 from .common import OverlayScene
 
 LINES = (
-    ("howto.l1", None),
+    ("howto.l1", "controls"),
     ("howto.l2", None),
     ("howto.l3", None),
     ("howto.l4", None),
@@ -48,9 +49,20 @@ class HowToScene(OverlayScene):
         y = box.y + 12
         for key, marker in LINES:
             text = t(key)
-            self.fonts.draw(surface, text, (box.x + 64, y), "body", INK,
-                            scale=self.fonts.fit_scale(text, "body", box.w - 96))
-            if marker == "star":
+            text_x = box.x + (100 if marker == "controls" else 64)
+            self.fonts.draw(surface, text, (text_x, y), "body", INK,
+                            scale=self.fonts.fit_scale(text, "body", box.right - text_x - 12))
+            if marker == "controls":
+                # Kenney's input-prompt keycaps make the take-off controls clear
+                # at a glance (the accompanying line also spells out SPACE/W/UP).
+                space = pygame.Surface((48, 16), pygame.SRCALPHA)
+                for segment, tile_index in enumerate((235, 236, 237)):
+                    tile = assets.image(paths.INPUT_PROMPTS / f"tile_{tile_index:04d}.png")
+                    space.blit(tile, (segment * 16, 0))
+                key_w = assets.image(paths.INPUT_PROMPTS / "tile_0086.png")
+                surface.blit(pygame.transform.scale(space, (48, 18)), (box.x + 8, y + 1))
+                surface.blit(pygame.transform.scale(key_w, (22, 22)), (box.x + 62, y - 1))
+            elif marker == "star":
                 surface.blit(assets.scaled_by("starGold.png", 0.46), (box.x + 24, y - 2))
             elif marker == "power":
                 bob = int(math.sin(self.time * 3) * 2)

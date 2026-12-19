@@ -17,6 +17,12 @@ python main.py
 
 NumPy необязателен: если он установлен, генерация музыки происходит быстрее.
 
+### Версия 0.1.1
+
+- В биомах появились декоративные растения и деревья из Kenney Foliage Pack — они не сталкиваются с самолётом.
+- В разделе «Как летать» показаны подсказки клавиш Kenney; облака стали чётче и сглаженнее.
+- Столкновения, удачные пролёты и окончание замедления иногда вызывают эмоции на 3 секунды (стили 1, 2 или 5). За идеальный пролёт теперь случайно показываются «Идеально!», «Отлично!» или «Блестяще!».
+
 ## 🎮 Управление
 
 | Действие | Клавиши |
@@ -51,4 +57,4 @@ python tools/screenshots.py out
 
 ## 💛 Благодарности
 
-Графика и звуки — [Kenney](https://kenney.nl), CC0: Tappy Plane, Cursor Pixel Pack и Digital Audio. Шрифты Pixeloid Sans, Departure Mono, monogram и Born2bSporty V2 включены вместе с лицензиями в `assets/fonts/`. Подробнее — в [английском README](README.md#-credits). Код распространяется по лицензии MIT (см. `LICENSE`).
+Графика и звуки — [Kenney](https://kenney.nl), CC0: Tappy Plane, Cursor Pixel Pack, Digital Audio, Foliage Pack, Emotes и Input Prompts Pixel. Шрифты Pixeloid Sans, Departure Mono, monogram и Born2bSporty V2 включены вместе с лицензиями в `assets/fonts/`. Подробнее — в [английском README](README.md#-credits). Код распространяется по лицензии MIT (см. `LICENSE`).
