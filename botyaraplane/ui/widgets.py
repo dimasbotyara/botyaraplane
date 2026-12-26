@@ -543,7 +543,10 @@ class WidgetList:
     # -- events ------------------------------------------------------------
     def handle_event(self, event: pygame.event.Event, app) -> bool:
         if event.type == pygame.KEYDOWN:
-            if event.key in (pygame.K_DOWN, pygame.K_s, pygame.K_TAB):
+            if event.key == pygame.K_TAB:
+                self.move_focus(-1 if event.mod & pygame.KMOD_SHIFT else 1, app)
+                return True
+            if event.key in (pygame.K_DOWN, pygame.K_s):
                 self.move_focus(1, app)
                 return True
             if event.key in (pygame.K_UP, pygame.K_w):

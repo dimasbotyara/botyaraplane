@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import asdict, dataclass, field, fields
 from typing import Any
 
 from . import paths
-from .constants import DIFFICULTY_ORDER
+from .constants import DIFFICULTY_ORDER, PLANE_COLORS
 from .i18n import LANGUAGES, set_language
 
 FONT_CHOICES = ("pixeloid", "departure", "monogram", "sporty")
@@ -43,12 +44,12 @@ class Settings:
     @classmethod
     def load(cls) -> "Settings":
         data: dict[str, Any] = {}
-        path = paths.settings_file()
-        if path.exists():
-            try:
-                data = json.loads(path.read_text("utf-8"))
-            except (OSError, ValueError):
-                data = {}
+        try:
+            stored = json.loads(paths.settings_file().read_text("utf-8"))
+            if isinstance(stored, dict):
+                data = stored
+        except (OSError, ValueError):
+            pass
         known = {f.name for f in fields(cls) if not f.name.startswith("_")}
         clean = {k: v for k, v in data.items() if k in known}
         obj = cls(**clean)
@@ -59,11 +60,9 @@ class Settings:
     def save(self) -> None:
         payload = {k: v for k, v in asdict(self).items() if not k.startswith("_")}
         try:
-            paths.settings_file().write_text(
-                json.dumps(payload, indent=2, ensure_ascii=False), "utf-8"
-            )
+            paths.write_json(paths.settings_file(), payload)
         except OSError:
-            pass
+            return  # keep dirty so a later save can retry
         self._dirty = False
 
     def save_if_dirty(self) -> None:
@@ -83,10 +82,24 @@ class Settings:
             self.ui_font = "pixeloid"
         if self.particles not in PARTICLE_CHOICES:
             self.particles = "normal"
-        if self.window_scale not in SCALE_CHOICES:
+        if type(self.window_scale) is not int or self.window_scale not in SCALE_CHOICES:
             self.window_scale = 2
-        for name in ("master_volume", "music_volume", "sfx_volume"):
-            setattr(self, name, min(1.0, max(0.0, float(getattr(self, name)))))
+        if self.plane not in PLANE_COLORS:
+            self.plane = "Blue"
+        for name, default in (("fullscreen", False), ("custom_cursor", True),
+                              ("screen_shake", True), ("show_fps", False), ("muted", False)):
+            value = getattr(self, name)
+            if not isinstance(value, bool):
+                setattr(self, name, default)
+        for name, default in (("master_volume", 0.8), ("music_volume", 0.5), ("sfx_volume", 0.9)):
+            raw = getattr(self, name)
+            try:
+                value = default if isinstance(raw, bool) else float(raw)
+            except (TypeError, ValueError, OverflowError):
+                value = default
+            if not math.isfinite(value):
+                value = default
+            setattr(self, name, min(1.0, max(0.0, value)))
 
     @property
     def effective_master(self) -> float:

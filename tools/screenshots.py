@@ -98,6 +98,7 @@ def stage_showcase(play) -> None:
     the power timers, the fish-pack score digits and an "x2" combo counter.
     """
     play.score = 17
+    play.obstacles_passed = 16
     play._maybe_change_theme()          # -> snow fields, with its banner floater
     play.powers["slowmo"] = 4.5
     play.powers["magnet"] = 7.0
