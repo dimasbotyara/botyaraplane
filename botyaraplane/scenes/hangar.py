@@ -6,6 +6,7 @@ import math
 
 import pygame
 
+from ..achievements import AWARDS_BY_KEY, evaluate
 from ..assets import assets
 from ..constants import (
     ICON_CHECK,
@@ -21,7 +22,7 @@ from ..constants import (
     WHITE,
     YELLOW,
 )
-from ..i18n import t
+from ..i18n import achievement_text, t
 from ..ui import Button, draw_soft_rect
 from ..ui.widgets import Widget
 from ..world import ParticleSystem
@@ -128,6 +129,13 @@ class HangarScene(OverlayScene):
             self.bought_flash = 1.6
             self.particles.ring(self.panel.x + 190, self.panel.y + 170, (255, 230, 150), 24, 240)
             self.app.toast(t("hangar.bought"), t(f"hangar.plane.{color.lower()}"), icon=ICON_CHECK)
+            if "all_planes" in evaluate({}, self.profile):
+                self.profile.grant(["all_planes"])
+                self.profile.save()
+                award = AWARDS_BY_KEY["all_planes"]
+                self.app.toast(achievement_text(award.key, "name"), achievement_text(award.key, "desc"),
+                               icon=award.icon)
+                self.audio.play("award", 0.7)
         else:
             self.audio.play("deny", 0.8)
 

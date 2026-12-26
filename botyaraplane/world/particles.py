@@ -80,8 +80,9 @@ class ParticleSystem:
         self._trim()
 
     def ring(self, x: float, y: float, color=(255, 255, 255), count: int = 14, speed: float = 150.0) -> None:
-        for i in range(self._count(count)):
-            angle = math.tau * i / max(1, count)
+        total = self._count(count)
+        for i in range(total):
+            angle = math.tau * i / max(1, total)
             self.items.append(
                 Particle(x, y, math.cos(angle) * speed, math.sin(angle) * speed,
                          0.45, "spark", size=3.0, color=color)

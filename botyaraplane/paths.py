@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import json
 import os
 import sys
+import tempfile
 from pathlib import Path
+from typing import Any
 
 #: Repository / installation root (the folder that contains ``assets/``).
 ROOT = Path(__file__).resolve().parent.parent
@@ -43,8 +46,30 @@ def data_dir() -> Path:
     else:
         base = os.environ.get("XDG_DATA_HOME") or (Path.home() / ".local" / "share")
         path = Path(base) / "botyaraplane"
-    path.mkdir(parents=True, exist_ok=True)
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        # The game can still run with defaults if the chosen directory is not writable.
+        pass
     return path
+
+
+def write_json(path: Path, data: Any) -> None:
+    """Replace a save atomically so an interrupted write cannot truncate it."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
+                                         prefix=f".{path.name}.", suffix=".tmp", delete=False) as file:
+            temporary = Path(file.name)
+            json.dump(data, file, indent=2, ensure_ascii=False)
+        temporary.replace(path)
+    finally:
+        if temporary is not None:
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                pass
 
 
 def settings_file() -> Path:

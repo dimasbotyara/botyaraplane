@@ -12,7 +12,6 @@ from .. import paths
 from ..assets import assets
 from ..constants import (
     DIFFICULTIES,
-    GROUND_H,
     ICON_HOURGLASS,
     ICON_RESTART,
     ICON_SHIELD_FULL,
@@ -94,17 +93,20 @@ class PlayScene(Scene):
 
     def __init__(self, app) -> None:
         super().__init__(app)
+        # Changing settings while paused applies to the next flight, not this run.
+        self.difficulty = app.settings.difficulty
+        self.config = DIFFICULTIES[self.difficulty]
+        self.theme_index = 0
+        self.obstacles_passed = 0
+        theme = theme_at(0)
+        self.field = ObstacleField(self.config, theme)
+
         self.music = random.choice(("game", "game_alt"))
         # Cosmetic surprises use a private RNG so they never change obstacle rolls.
         self.reaction_rng = random.Random()
-        self.config = DIFFICULTIES[app.settings.difficulty]
-        self.theme_index = 0
-        theme = theme_at(0)
-
         self.background = Background(theme)
         self.ground = Ground(theme)
         self.foliage = Foliage(theme, self.ground)
-        self.field = ObstacleField(self.config, theme)
         self.particles = ParticleSystem(app.settings.particle_scale)
         self.plane = Plane(app.settings.plane)
         self.world_surface = pygame.Surface((VIRTUAL_W, VIRTUAL_H)).convert()
@@ -150,10 +152,15 @@ class PlayScene(Scene):
     def handle_event(self, event: pygame.event.Event) -> bool:
         if self.state == "over":
             if event.type == pygame.KEYDOWN:
-                if event.key in (pygame.K_ESCAPE,):
+                if event.key == pygame.K_ESCAPE:
                     self._to_menu()
                     return True
-                if event.key in (pygame.K_SPACE, pygame.K_RETURN, pygame.K_r):
+                if event.key == pygame.K_r:
+                    self._restart()
+                    return True
+                if event.key in (pygame.K_SPACE, pygame.K_RETURN, pygame.K_KP_ENTER):
+                    if self.widgets.focused is not None:
+                        return self.widgets.handle_event(event, self.app)
                     self._restart()
                     return True
             return self.widgets.handle_event(event, self.app)
@@ -197,7 +204,8 @@ class PlayScene(Scene):
     # ------------------------------------------------------------------ update
     @property
     def speed(self) -> float:
-        base = min(self.config["max_speed"], self.config["speed"] + self.score * SPEED_RAMP)
+        ramp = SPEED_RAMP * self.config.get("score_mult", 1.0)
+        base = min(self.config["max_speed"], self.config["speed"] + self.score * ramp)
         return base * self.slowmo_scale
 
     def update(self, dt: float) -> None:
@@ -272,6 +280,7 @@ class PlayScene(Scene):
 
         for kind, pair in self.field.check_pass(self.plane.x, self.plane.y):
             if kind == "score":
+                self.obstacles_passed += 1
                 self.score += 1
                 self.audio.play("point", 0.6)
                 self._maybe_change_theme()
@@ -288,7 +297,7 @@ class PlayScene(Scene):
         self._check_collisions()
 
     def _maybe_change_theme(self) -> None:
-        wanted = self.score // THEME_EVERY
+        wanted = self.obstacles_passed // THEME_EVERY
         if wanted != self.theme_index:
             self.theme_index = wanted
             theme = theme_at(self.theme_index)
@@ -374,9 +383,15 @@ class PlayScene(Scene):
             self.powers[kind] = POWERUP_DURATION[kind]
         self.floaters.append(FloatingText(t(f"power.{kind}"), x, y - 24, color, "tiny"))
 
+    def _ground_level(self) -> float:
+        rect = self.plane.hit_rect
+        # The first solid pixel varies across each tile; use the highest point
+        # under the plane so a hill cannot be flown through visually.
+        return min(self.ground.top_at(x) for x in (rect.left, rect.centerx, rect.right - 1))
+
     def _check_collisions(self) -> None:
         rect = self.plane.hit_rect
-        if rect.bottom >= self.ground.top + 12:
+        if rect.bottom >= self._ground_level() + 4:
             if self.plane.shield:
                 self._consume_shield(bounce=True)
             else:
@@ -405,13 +420,13 @@ class PlayScene(Scene):
             FloatingText(t("play.shield_saved"), self.plane.x + 20, self.plane.y - 44, (150, 220, 255), "tiny")
         )
         if bounce:
-            self.plane.y = self.ground.top - 40
+            self.plane.y = self._ground_level() - 40
             self.plane.vy = -420.0
 
     def _shatter(self, pair) -> None:
         self.particles.debris(pair.x + 54, pair.gap_center, (150, 120, 90), 22)
-        if pair in self.field.pairs:
-            self.field.pairs.remove(pair)
+        # Keep the pair in the field so it still counts once the plane passes it.
+        pair.shattered = True
 
     def _die(self, ground: bool = False) -> None:
         if self.state != "playing":
@@ -426,14 +441,15 @@ class PlayScene(Scene):
         self._collision_emote()
         self.particles.debris(self.plane.x, self.plane.y, (210, 90, 70), 18)
         if ground:
-            self.plane.y = min(self.plane.y, self.ground.top - 10)
+            self.plane.y = min(self.plane.y, self._ground_level() - 10)
 
     def _update_dying(self, dt: float) -> None:
         self.death_timer += dt
         self.plane.update(dt, None)
         self.particles.update(dt, 0.0)
-        if self.plane.y > self.ground.top - 6:
-            self.plane.y = self.ground.top - 6
+        level = self._ground_level()
+        if self.plane.y > level - 6:
+            self.plane.y = level - 6
             if self.death_timer > 0.1 and self.state == "dying":
                 self.audio.play("hit_ground", 0.7)
                 self.particles.debris(self.plane.x, self.plane.y, (160, 140, 110), 14)
@@ -463,8 +479,8 @@ class PlayScene(Scene):
             "perfects": self.perfects,
             "time": self.run_time,
             "distance": self.distance,
-            "difficulty": self.settings.difficulty,
-            "plane": self.settings.plane,
+            "difficulty": self.difficulty,
+            "plane": self.plane.color,
             "biomes": len(self.biomes_seen),
             "shield_saves": self.shield_saves,
             "crashed": True,
@@ -589,7 +605,7 @@ class PlayScene(Scene):
         # biome + best (top right)
         theme = theme_at(self.theme_index)
         biome = t(f"biome.{theme.key}")
-        best = max(self.profile.best_for(self.settings.difficulty), self.score)
+        best = max(self.profile.best_for(self.difficulty), self.score)
         best_text = f"{t('common.best')} {best}"
         width = max(self.fonts.measure(biome, "tiny")[0],
                     self.fonts.measure(best_text, "tiny")[0]) + 20
@@ -707,7 +723,7 @@ class PlayScene(Scene):
         self._draw_number(surface, self.score, (right_edge - score_w // 2, panel.y + 56),
                           OVER_NUMBER_SCALE)
         self.fonts.draw(surface, t("common.best"), (left, panel.y + 92), "tiny", INK_SOFT)
-        best = self.profile.best_for(self.settings.difficulty)
+        best = self.profile.best_for(self.difficulty)
         best_w = assets.hud_number_width(best, OVER_NUMBER_SCALE)
         self._draw_number(surface, best, (right_edge - best_w // 2, panel.y + 96),
                           OVER_NUMBER_SCALE)

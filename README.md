@@ -96,8 +96,9 @@ installed (it only speeds up the music generator), and everything else ships in 
 * **Settings** across four tabs: *Game* (language, difficulty, pixel font, particles,
   screen shake), *Audio* (master / music / SFX sliders, mute), *Video* (window size,
   fullscreen, pixel cursor, FPS) and *Data* (lifetime stats, reset progress).
+  Difficulty changes during a paused flight apply to the next run.
 * **Hangar** — four planes, bought with stars, each with a name and a description.
-* **Records** — a top-scores table plus a lifetime flight log.
+* **Records** — a top-scores table (10 saved runs; scroll or use ↑/↓) plus a lifetime flight log.
 * **Awards** — 12 achievements with toast notifications when they pop.
 * **How to fly** — the rules on one screen.
 * **Full English + Russian localisation** (switch it in Settings → Game).

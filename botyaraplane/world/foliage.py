@@ -36,8 +36,8 @@ class Foliage:
     def __init__(self, theme: Theme = THEMES[0], ground: "Ground | None" = None) -> None:
         self.theme = theme
         self.ground = ground
-        # Cosmetic randomness must not alter deterministic obstacle/spawn rolls.
-        self.random = random.Random()
+        # Keep scenery reproducible for seeded runs without sharing obstacle rolls.
+        self.random = random.Random(random.getrandbits(64))
         self.items: list[dict[str, float | int]] = []
         x = -80.0
         while x < VIRTUAL_W + 260:

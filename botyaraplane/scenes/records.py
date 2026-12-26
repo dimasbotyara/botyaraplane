@@ -32,20 +32,61 @@ def format_time(seconds: float) -> str:
 class RecordsScene(OverlayScene):
     title_key = "scores.title"
     panel = pygame.Rect(46, 44, VIRTUAL_W - 92, VIRTUAL_H - 92)
+    row_step = 33
+
+    def __init__(self, app) -> None:
+        self.page = 0
+        super().__init__(app)
+
+    def _table_rect(self) -> pygame.Rect:
+        return pygame.Rect(self.panel.x + 24, self.panel.y + 66, 384, self.panel.h - 134)
+
+    def _rows_per_page(self) -> int:
+        return max(1, (self._table_rect().h - 16) // self.row_step)
+
+    def _page_count(self) -> int:
+        rows = self._rows_per_page()
+        return max(1, (len(self.profile.records) + rows - 1) // rows)
+
+    def _set_page(self, page: int) -> None:
+        self.page = max(0, min(self._page_count() - 1, page))
+
+    def handle_event(self, event: pygame.event.Event) -> bool:
+        if self._page_count() > 1:
+            if event.type == pygame.MOUSEWHEEL and event.y:
+                self._set_page(self.page - (1 if event.y > 0 else -1))
+                return True
+            if event.type == pygame.KEYDOWN:
+                if event.key in (pygame.K_UP, pygame.K_w, pygame.K_PAGEUP):
+                    self._set_page(self.page - 1)
+                    return True
+                if event.key in (pygame.K_DOWN, pygame.K_s, pygame.K_PAGEDOWN):
+                    self._set_page(self.page + 1)
+                    return True
+                if event.key in (pygame.K_HOME, pygame.K_END):
+                    self._set_page(0 if event.key == pygame.K_HOME else self._page_count() - 1)
+                    return True
+        return super().handle_event(event)
 
     def draw_content(self, surface: pygame.Surface) -> None:
         panel = self.panel
-        table = pygame.Rect(panel.x + 24, panel.y + 66, 384, panel.h - 134)
+        table = self._table_rect()
         draw_soft_rect(surface, table, (*PAPER_DARK, 110), radius=12)
 
-        max_rows = max(1, (table.h - 16) // 33)
-        records = self.profile.records[:max_rows]
+        max_rows = self._rows_per_page()
+        self._set_page(self.page)
+        start = self.page * max_rows
+        records = self.profile.records[start:start + max_rows]
+        if self._page_count() > 1:
+            label = f"{t('common.page')} {self.page + 1}/{self._page_count()}"
+            self.fonts.draw(surface, label, (table.right - 10, panel.bottom - 36), "tiny", INK_SOFT,
+                            align="right")
         if not records:
             self.fonts.draw(surface, t("common.empty"), table.center, "body", INK_SOFT,
                             align="center", valign="center")
         else:
             y = table.y + 8
-            for index, record in enumerate(records):
+            for index, record in enumerate(records, start=start):
                 row = pygame.Rect(table.x + 8, y, table.w - 16, 30)
                 if index % 2 == 0:
                     draw_soft_rect(surface, row, (255, 255, 255, 60), radius=6)
@@ -68,7 +109,7 @@ class RecordsScene(OverlayScene):
                                 valign="center")
                 self.fonts.draw(surface, record.get("date", ""), (row.right - 10, row.centery),
                                 "tiny", INK_SOFT, align="right", valign="center")
-                y += 33
+                y += self.row_step
 
         # ---------------------------------------------------------- flight log
         stats = pygame.Rect(table.right + 18, table.y, panel.right - table.right - 42, table.h)

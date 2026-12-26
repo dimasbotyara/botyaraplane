@@ -27,7 +27,7 @@ FIRST_PAIR_X = VIRTUAL_W + 230
 
 
 class RockPair:
-    __slots__ = ("x", "gap_top", "gap_h", "theme", "index", "scored", "perfect")
+    __slots__ = ("x", "gap_top", "gap_h", "theme", "index", "scored", "perfect", "shattered")
 
     def __init__(self, x: float, gap_top: float, gap_h: float, theme: Theme, index: int) -> None:
         self.x = x
@@ -37,6 +37,7 @@ class RockPair:
         self.index = index
         self.scored = False
         self.perfect = False
+        self.shattered = False
 
     # ------------------------------------------------------------------ geometry
     @property
@@ -56,12 +57,16 @@ class RockPair:
         self.x -= scroll * dt
 
     def draw(self, surface: pygame.Surface) -> None:
+        if self.shattered:
+            return
         top = assets.image(self.theme.rock_down)
         bottom = assets.image(self.theme.rock)
         surface.blit(top, self.top_rect.topleft)
         surface.blit(bottom, self.bottom_rect.topleft)
 
     def collides(self, rect: pygame.Rect, mask: pygame.mask.Mask) -> bool:
+        if self.shattered:
+            return False
         for sprite_name, sprite_rect in (
             (self.theme.rock_down, self.top_rect),
             (self.theme.rock, self.bottom_rect),
@@ -78,9 +83,12 @@ class RockPair:
 class ObstacleField:
     """Spawns rock pairs at a steady spacing and keeps pickups in sync."""
 
-    def __init__(self, config: dict, theme: Theme = THEMES[0]) -> None:
+    def __init__(self, config: dict, theme: Theme = THEMES[0], rng: random.Random | None = None) -> None:
         self.config = config
         self.theme = theme
+        # Seed once from the global RNG (so tools can seed a run), then keep
+        # obstacle rolls independent of particles, sound and other cosmetics.
+        self.random = rng if rng is not None else random.Random(random.getrandbits(64))
         self.pairs: list[RockPair] = []
         self.stars: list[Star] = []
         self.powerups: list[PowerUp] = []
@@ -111,7 +119,7 @@ class ObstacleField:
             # the very first gap sits right in front of the plane
             return max(low, min(high, PLANE_START_Y - gap_h / 2))
         # keep consecutive gaps reachable, and nudge away from the edges
-        step = random.uniform(-MAX_GAP_STEP, MAX_GAP_STEP)
+        step = self.random.uniform(-MAX_GAP_STEP, MAX_GAP_STEP)
         target = self.last_gap_center + step
         middle = (low + high + gap_h) / 2
         target += (middle - target) * 0.18
@@ -125,17 +133,17 @@ class ObstacleField:
         self.spawned += 1
         self.last_gap_center = pair.gap_center
 
-        if random.random() < self.config["star_chance"]:
+        if self.random.random() < self.config["star_chance"]:
             self._spawn_stars(pair)
-        if random.random() < POWERUP_CHANCE and self.spawned > 2:
-            kind = random.choice(("shield", "slowmo", "magnet"))
+        if self.random.random() < POWERUP_CHANCE and self.spawned > 2:
+            kind = self.random.choice(("shield", "slowmo", "magnet"))
             self.powerups.append(PowerUp(x + ROCK_W / 2 + 150, pair.gap_center, kind))
         return pair
 
     def _spawn_stars(self, pair: RockPair) -> None:
-        roll = random.random()
+        roll = self.random.random()
         kind = "gold" if roll > 0.93 else "silver" if roll > 0.72 else "bronze"
-        count = 1 if roll > 0.72 else random.choice((1, 2, 3))
+        count = 1 if roll > 0.72 else self.random.choice((1, 2, 3))
         base_x = pair.x + ROCK_W / 2
         spread = min(70.0, pair.gap_h * 0.3)
         for i in range(count):
@@ -181,7 +189,7 @@ class ObstacleField:
             if not pair.scored and pair.x + ROCK_W < plane_x:
                 pair.scored = True
                 events.append(("score", pair))
-                if abs(plane_y - pair.gap_center) <= PERFECT_WINDOW:
+                if not pair.shattered and abs(plane_y - pair.gap_center) <= PERFECT_WINDOW:
                     pair.perfect = True
                     events.append(("perfect", pair))
         return events

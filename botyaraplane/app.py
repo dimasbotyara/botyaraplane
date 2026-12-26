@@ -10,7 +10,7 @@ import pygame
 from .assets import assets
 from .audio import Audio
 from .constants import FPS, GAME_TITLE, INK, VIRTUAL_H, VIRTUAL_W
-from .i18n import set_language
+from .i18n import set_language, t
 from .profile import Profile
 from .settings import Settings
 from .text import FontBook
@@ -36,6 +36,9 @@ class App:
 
         self.settings = Settings.load()
         self.profile = Profile.load()
+        if not self.profile.is_unlocked(self.settings.plane):
+            self.settings.plane = "Blue"
+            self.settings.touch()
         set_language(self.settings.language)
 
         self.screen: pygame.Surface | None = None
@@ -147,15 +150,17 @@ class App:
     def _sync_caption(self) -> None:
         scene = self.scene
         name = type(scene).__name__ if scene else "MenuScene"
-        labels = {"SettingsScene": "Settings", "HangarScene": "Hangar",
-                  "RecordsScene": "Records", "AwardsScene": "Awards",
-                  "HowToScene": "How to fly", "PauseScene": "Paused"}
+        labels = {"SettingsScene": "settings.title", "HangarScene": "hangar.title",
+                  "RecordsScene": "scores.title", "AwardsScene": "awards.title",
+                  "HowToScene": "howto.title", "PauseScene": "play.paused"}
         if name == "PlayScene":
             state = getattr(scene, "state", "ready")
-            label = "Game over" if state in ("dying", "over") else "Flying"
-            detail = f"{label} · {self.settings.plane}"
+            label = t("play.game_over" if state in ("dying", "over") else "play.flying").capitalize()
+            detail = f"{label} · {scene.plane.color}"
+        elif name in labels:
+            detail = t(labels[name]).capitalize()
         else:
-            detail = labels.get(name, "")
+            detail = ""
         caption = f"{GAME_TITLE} — {detail}" if detail else GAME_TITLE
         if pygame.display.get_caption()[0] != caption:
             pygame.display.set_caption(caption)
@@ -204,7 +209,7 @@ class App:
                     continue
                 if event.key == pygame.K_m and not (event.mod & pygame.KMOD_CTRL):
                     muted = self.audio.toggle_mute()
-                    self.toast("MUTE" if muted else "SOUND ON", icon=None)
+                    self.toast(t("audio.muted" if muted else "audio.unmuted"), icon=None)
                     continue
                 if event.key == pygame.K_q and event.mod & pygame.KMOD_CTRL:
                     self.running = False

@@ -47,7 +47,7 @@ PLANE_SCALE = 0.78          # the Kenney plane is drawn a little smaller than 1:
 # --------------------------------------------------------------------------------------
 GROUND_H = 71
 THEME_EVERY = 8          # obstacles passed before the biome changes
-SPEED_RAMP = 3.4         # px/s added to scroll speed for each point scored
+SPEED_RAMP = 3.4         # base px/s per point; difficulty score_mult scales the ramp
 PERFECT_WINDOW = 22      # px from the gap centre that counts as a "perfect" pass
 
 STAR_VALUES = {"bronze": 1, "silver": 3, "gold": 5}
