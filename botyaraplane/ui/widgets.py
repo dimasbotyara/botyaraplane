@@ -344,10 +344,11 @@ class OptionRow(Row):
     def on_mouse_down(self, pos: tuple[int, int], app) -> bool:
         if not self.hit(pos):
             return False
-        # clicking the left third decreases, the right third increases
-        if pos[0] > self.rect.right - 60:
+        # the control sits on the right: its left half steps back, its right half
+        # steps forward; clicks on the label area step forward as well
+        if pos[0] < self.rect.right - 232:
             self.on_adjust(1, app)
-        elif pos[0] > self.rect.right - 232:
+        elif pos[0] < self.rect.right - 116:
             self.on_adjust(-1, app)
         else:
             self.on_adjust(1, app)
