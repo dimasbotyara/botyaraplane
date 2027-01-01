@@ -24,7 +24,7 @@ from botyaraplane.scenes.settings_scene import SettingsScene
 from botyaraplane.scenes.play import PlayScene
 from botyaraplane.constants import DIFFICULTIES, SLOWMO_FACTOR, SPEED_RAMP, THEME_EVERY
 from botyaraplane.settings import Settings
-from botyaraplane.ui import Button, SliderRow, WidgetList
+from botyaraplane.ui import Button, OptionRow, SliderRow, WidgetList
 from botyaraplane.world.obstacles import ObstacleField, ROCK_W, RockPair
 from botyaraplane.world.particles import ParticleSystem
 from botyaraplane.world.themes import theme_at
@@ -349,6 +349,28 @@ class Regressions(unittest.TestCase):
         self.assertEqual(titles.count(achievement_text("all_planes", "name")), 1)
         scene._activate()
         self.assertEqual([toast.title for toast in self.app.toasts.items], titles)
+
+    def test_window_scale_setting_follows_the_size_actually_shown(self):
+        original = self.app.settings.window_scale
+        self.addCleanup(setattr, self.app.settings, "window_scale", original)
+        self.addCleanup(self.app.apply_display)
+        self.app.settings.fullscreen = False
+        self.app.settings.window_scale = 3
+        with patch.object(pygame.display, "get_desktop_sizes", return_value=[(800, 600)]):
+            self.app.apply_display()
+        self.assertEqual(self.app.settings.window_scale, 1)
+        self.assertEqual(self.app.screen.get_size(), (800, 480))
+
+    def test_option_row_click_zones_match_the_arrows(self):
+        values = [1, 2, 3]
+        current = {"v": 2}
+        row = OptionRow(pygame.Rect(0, 0, 650, 40), "scale", values,
+                        lambda: current["v"], lambda v: current.update(v=v))
+        right = row.rect.right
+        row.on_mouse_down((right - 200, 20), self.app)  # left chevron zone
+        self.assertEqual(current["v"], 1)
+        row.on_mouse_down((right - 30, 20), self.app)   # right chevron zone
+        self.assertEqual(current["v"], 2)
 
     def test_records_pages_expose_all_ten_results(self):
         self.app.profile.records = [{"score": score, "stars": 1, "difficulty": "normal",

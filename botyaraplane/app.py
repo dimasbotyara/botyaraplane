@@ -83,6 +83,10 @@ class App:
                 while scale > 1 and (size[0] > max_w or size[1] > max_h - 60):
                     scale -= 1
                     size = (VIRTUAL_W * scale, VIRTUAL_H * scale)
+                if scale != self.settings.window_scale:
+                    # keep the Settings row honest about the size actually on screen
+                    self.settings.window_scale = scale
+                    self.settings.touch()
             self.screen = pygame.display.set_mode(size, pygame.RESIZABLE)
         self.canvas = pygame.Surface((VIRTUAL_W, VIRTUAL_H)).convert()
         self._recalc_dest()
