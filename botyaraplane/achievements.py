@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from typing import Callable
+
+_LOG = logging.getLogger(__name__)
 
 from .constants import (
     ICON_CHECK,
@@ -63,7 +66,9 @@ def evaluate(run: dict, profile: "object") -> list[str]:
             continue
         try:
             if award.rule(run, profile):
+                _LOG.info("award unlocked: %s", award.key)
                 unlocked.append(award.key)
         except Exception:  # a broken rule must never crash a run
+            _LOG.exception("award rule %r failed", award.key)
             continue
     return unlocked

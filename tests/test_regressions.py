@@ -5,7 +5,7 @@ import random
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
@@ -41,8 +41,11 @@ class Regressions(unittest.TestCase):
 
     def setUp(self):
         self.app.settings.difficulty = "normal"
+        self.app.settings.mode = "classic"
         self.app.settings.plane = "Blue"
         self.app.settings.muted = False
+        self.app.settings.ghost = True
+        self.app.settings.screen_flash = True
         self.app.profile = Profile()
         set_language("en")
         self.app.toasts.clear()
@@ -94,6 +97,132 @@ class Regressions(unittest.TestCase):
             scene.cancel_reset()
             suppress.assert_called_once()
 
+    def test_touch_coordinates_are_converted_from_normalized_window_space(self):
+        app = self.app
+        event = pygame.event.Event(pygame.FINGERDOWN, x=0.5, y=0.5)
+        mapped = app._touch_to_mouse(event)
+        self.assertEqual(mapped.type, pygame.MOUSEBUTTONDOWN)
+        self.assertEqual(mapped.button, 1)
+        self.assertEqual(mapped.pos, (int(0.5 * (app.screen.get_width() - 1)),
+                                      int(0.5 * (app.screen.get_height() - 1))))
+
+    def test_key_capture_updates_bindings_and_builtin_aliases_remain(self):
+        scene = SettingsScene(self.app)
+        scene.switch_tab("controls")
+        scene.begin_capture("flap")
+        scene.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_f, mod=0))
+        self.assertEqual(self.app.settings.keybinds["flap"], pygame.K_f)
+        self.assertIn(pygame.K_f, self.app.settings.keys_for("flap"))
+        self.assertIn(pygame.K_SPACE, self.app.settings.keys_for("flap"))
+        scene.begin_capture("pause")
+        scene.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, mod=0))
+        self.assertIsNone(scene.capture_action)
+
+    def test_custom_bindings_take_priority_over_global_shortcuts(self):
+        settings = self.app.settings
+        old_binds = dict(settings.keybinds)
+        old_fullscreen = settings.fullscreen
+        old_muted = settings.muted
+        old_window_size = settings.window_size
+        old_fit_window = settings.fit_window
+        old_window_scale = settings.window_scale
+
+        def restore_display_settings():
+            settings.keybinds = old_binds
+            settings.fullscreen = old_fullscreen
+            settings.muted = old_muted
+            settings.window_size = old_window_size
+            settings.fit_window = old_fit_window
+            settings.window_scale = old_window_scale
+            self.app.apply_display()
+
+        self.addCleanup(restore_display_settings)
+        settings.keybinds = dict(Settings().keybinds)
+        settings.fullscreen = False
+        settings.muted = False
+        scene = PlayScene(self.app)
+        self.app.push(scene)
+
+        def send(key):
+            pygame.event.clear()
+            self.app._held_keys.clear()
+            self.app._key_down_ticks.clear()
+            pygame.event.post(pygame.event.Event(pygame.KEYDOWN, key=key, mod=0))
+            self.app._pump_events()
+
+        settings.bind("flap", pygame.K_m)
+        send(pygame.K_m)
+        self.assertEqual(scene.state, "playing")
+        self.assertFalse(settings.muted)
+
+        settings.bind("pause", pygame.K_F11)
+        send(pygame.K_F11)
+        self.assertIsInstance(self.app.scene, PauseScene)
+        self.assertFalse(settings.fullscreen)
+
+        settings.keybinds = dict(Settings().keybinds)
+        settings.bind("mute", pygame.K_F11)
+        self.app.replace(MenuScene(self.app))
+        send(pygame.K_F11)
+        self.assertTrue(settings.muted)
+        self.assertFalse(settings.fullscreen)
+
+    def test_daily_seed_is_repeatable_and_purist_disables_bonus_rules(self):
+        self.app.settings.mode = "daily"
+        first = PlayScene(self.app)
+        second = PlayScene(self.app)
+        first.field.ensure_ahead()
+        second.field.ensure_ahead()
+        self.assertEqual([(p.x, p.gap_top, p.gap_h) for p in first.field.pairs],
+                         [(p.x, p.gap_top, p.gap_h) for p in second.field.pairs])
+        self.assertEqual([(s.x, s.y, s.kind, s.phase) for s in first.field.stars],
+                         [(s.x, s.y, s.kind, s.phase) for s in second.field.stars])
+        self.assertEqual([(p.x, p.y, p.kind, p.phase) for p in first.field.powerups],
+                         [(p.x, p.y, p.kind, p.phase) for p in second.field.powerups])
+        self.app.settings.mode = "purist"
+        purist = PlayScene(self.app)
+        self.assertFalse(purist.field.powerups_enabled)
+        self.assertFalse(purist.bonuses_enabled)
+        self.assertEqual(purist._register_combo(), (0, 0))
+
+    def test_purist_does_not_change_seeded_field_layout(self):
+        config = {**DIFFICULTIES["normal"], "star_chance": 1.0}
+        classic = ObstacleField(config, rng=random.Random(123))
+        purist = ObstacleField(config, rng=random.Random(123))
+        purist.powerups_enabled = False
+        with patch("botyaraplane.world.obstacles.POWERUP_CHANCE", 1.0):
+            for index in range(8):
+                classic.spawn(index * 300)
+                purist.spawn(index * 300)
+        self.assertEqual(
+            [(p.x, p.gap_top, p.gap_h) for p in classic.pairs],
+            [(p.x, p.gap_top, p.gap_h) for p in purist.pairs],
+        )
+        self.assertEqual(
+            [(s.x, s.y, s.kind, s.phase) for s in classic.stars],
+            [(s.x, s.y, s.kind, s.phase) for s in purist.stars],
+        )
+        self.assertTrue(classic.powerups)
+        self.assertFalse(purist.powerups)
+
+    def test_pickup_collision_rect_follows_visual_bob(self):
+        from botyaraplane.world.pickups import PowerUp, Star
+        star = Star(100, 100)
+        star.phase = 0
+        first = star.rect.y
+        star.phase = 3.141592653589793 / 2
+        self.assertNotEqual(star.rect.y, first)
+        power = PowerUp(100, 100, "shield")
+        power.phase = 0
+        first = power.rect.y
+        power.phase = 3.141592653589793 / 2
+        self.assertNotEqual(power.rect.y, first)
+
+    def test_biome_music_tracks_are_registered(self):
+        from botyaraplane.music import ALL_SONGS, BIOME_TRACKS
+        self.assertEqual(set(BIOME_TRACKS), {"grass", "dirt", "snow", "ice", "rock"})
+        self.assertTrue(all(track in ALL_SONGS for track in BIOME_TRACKS.values()))
+
     def test_window_captions_for_scenes_and_game_over(self):
         app = self.app
         app.replace(MenuScene(app))
@@ -109,6 +238,25 @@ class Regressions(unittest.TestCase):
         app.push(SettingsScene(app))
         app._sync_caption()
         self.assertIn('Settings', pygame.display.get_caption()[0])
+
+    def test_all_award_rules_run_on_a_qualified_profile(self):
+        from botyaraplane.achievements import AWARDS, evaluate
+        from botyaraplane.constants import PLANE_COLORS
+        profile = Profile(
+            games=1,
+            total_stars=100,
+            unlocked=list(PLANE_COLORS),
+        )
+        run = {
+            "score": 50,
+            "stars": 10,
+            "perfects": 5,
+            "time": 60.0,
+            "biomes": 5,
+            "shield_saves": 1,
+            "difficulty": "hard",
+        }
+        self.assertEqual(set(evaluate(run, profile)), {award.key for award in AWARDS})
 
     def test_music_defaults_and_tracks(self):
         from botyaraplane.music import SONGS, _render_song_py
@@ -151,7 +299,7 @@ class Regressions(unittest.TestCase):
         self.assertEqual(scene.slowmo_scale, 1.0)
 
     def test_release_version_and_emote_lifetime(self):
-        self.assertEqual(__version__, '0.1.3')
+        self.assertEqual(__version__, '0.1.4')
         scene = PlayScene(self.app)
         scene._show_emote('emote_faceSad')
         self.assertEqual(scene.emotes[0].life, 3.0)
@@ -241,6 +389,32 @@ class Regressions(unittest.TestCase):
         scene.score = 999
         scene._maybe_change_theme()
         self.assertEqual(scene.theme_index, 1)
+
+    def test_sfx_gain_is_per_channel_not_shared_sound(self):
+        audio = self.app.audio
+        self.addCleanup(setattr, audio, "available", audio.available)
+        audio.available = True
+        sound = Mock()
+        channel = Mock()
+        with patch("botyaraplane.audio.assets.sound", return_value=sound), patch(
+            "botyaraplane.audio.pygame.mixer.find_channel", return_value=channel
+        ):
+            audio.play("point", 0.5)
+        sound.set_volume.assert_not_called()
+        channel.set_volume.assert_called_once_with(min(1.0, audio.sfx_gain * 0.5))
+        channel.play.assert_called_once_with(sound)
+
+    def test_pause_uses_the_custom_pause_binding(self):
+        old_binds = dict(self.app.settings.keybinds)
+        self.addCleanup(setattr, self.app.settings, "keybinds", old_binds)
+        self.app.settings.bind("pause", pygame.K_f)
+        scene = PlayScene(self.app)
+        self.app.push(scene)
+        scene._pause()
+        pause = self.app.scene
+        self.assertIsInstance(pause, PauseScene)
+        pause.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_f, mod=0))
+        self.assertIs(self.app.scene, scene)
 
     def test_pause_difficulty_change_only_applies_to_the_next_run(self):
         self.app.settings.difficulty = "easy"
@@ -497,6 +671,18 @@ class PersistenceRegressions(unittest.TestCase):
         profile.register_run({"score": 8, "plane": "Green"})
         profile.register_run({"score": 8, "plane": "Red"})
         self.assertEqual([record["plane"] for record in profile.records], ["Red", "Green"])
+
+    def test_mode_records_and_ghost_are_persistent_and_independent(self):
+        profile = Profile()
+        profile.register_run({"score": 8, "plane": "Blue", "difficulty": "normal"})
+        profile.register_run({"score": 12, "plane": "Blue", "difficulty": "normal", "mode": "daily"})
+        self.assertEqual(profile.best_for("normal"), 8)
+        self.assertEqual(profile.best_for("normal", "daily"), 12)
+        profile.save_ghost("normal", "daily", [[0, 190, 200, 0], [1, 190, 180, -20]])
+        profile.save()
+        loaded = Profile.load()
+        self.assertEqual(loaded.best_for("normal", "daily"), 12)
+        self.assertEqual(loaded.ghost_for("normal", "daily")[1][2], 180.0)
 
     def test_failed_settings_save_stays_dirty_for_retry(self):
         settings = Settings()

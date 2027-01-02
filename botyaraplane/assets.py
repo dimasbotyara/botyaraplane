@@ -61,6 +61,9 @@ class Assets:
         self._flipped: dict[int, pygame.Surface] = {}
         self._inverted: dict[tuple[int, int], pygame.Surface] = {}
         self._hud: dict[tuple[str, int], pygame.Surface] = {}
+        # (id(source), fill color, blend mode) -> (source, cached copy). Keeping
+        # a reference to the source guarantees its id cannot be recycled.
+        self._tinted: dict[tuple, tuple[pygame.Surface, pygame.Surface]] = {}
 
     # ------------------------------------------------------------------ images
     def image(self, path: str | Path) -> pygame.Surface:
@@ -213,6 +216,34 @@ class Assets:
             flipped = pygame.transform.flip(surface, False, True)
             self._flipped[key] = flipped
         return flipped
+
+    def tinted(
+        self,
+        surface: pygame.Surface,
+        color: tuple[int, int, int, int],
+        *,
+        add: bool = False,
+        opacity: int | None = None,
+    ) -> pygame.Surface:
+        """Cached per-pixel recolour/alpha bake, so hot draw loops stop copying.
+
+        ``color`` is a multiplier (or an additive colour when ``add`` is true).
+        ``opacity`` is applied once, separately, for fades; this avoids squaring
+        alpha when a coloured particle is faded out.
+        """
+        key = (id(surface), color, add, opacity)
+        entry = self._tinted.get(key)
+        if entry is None or entry[0] is not surface:
+            out = surface.copy()
+            out.fill(color, special_flags=pygame.BLEND_RGBA_ADD if add else pygame.BLEND_RGBA_MULT)
+            if opacity is not None:
+                out.fill((255, 255, 255, max(0, min(255, int(opacity)))),
+                         special_flags=pygame.BLEND_RGBA_MULT)
+            entry = (surface, out)
+            self._tinted[key] = entry
+            if len(self._tinted) > 2048:
+                self._tinted.clear()
+        return entry[1]
 
     def nine_slice(
         self, path: str | Path, size: tuple[int, int], border: int = 24

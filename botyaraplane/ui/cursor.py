@@ -57,7 +57,6 @@ class Cursor:
         index, hotspot = KINDS[kind]
         sprite = assets.tile(index)
         x, y = pos if pos is not None else pygame.mouse.get_pos()
-        shadow = sprite.copy()
-        shadow.fill((0, 0, 0, 90), special_flags=pygame.BLEND_RGBA_MULT)
+        shadow = assets.tinted(sprite, (0, 0, 0, 90))
         surface.blit(shadow, (x - hotspot[0] + 2, y - hotspot[1] + 2))
         surface.blit(sprite, (x - hotspot[0], y - hotspot[1]))

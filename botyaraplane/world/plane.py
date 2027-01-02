@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from functools import lru_cache
 
 import pygame
 
@@ -11,6 +12,7 @@ from ..constants import (
     FLAP_IMPULSE,
     GRAVITY,
     MAX_FALL_SPEED,
+    PLANE_TRAILS,
     PLANE_X,
     PROP_FPS,
     TILT_DOWN,
@@ -20,6 +22,14 @@ from ..constants import (
 
 ANGLE_STEP = 6     # degrees a cached rotation is quantised to
 MASK_SHRINK = 0.86  # the hit mask is a little smaller than the sprite (forgiving)
+
+
+@lru_cache(maxsize=32)
+def _shield_bubble(radius: int) -> pygame.Surface:
+    bubble = pygame.Surface((radius * 2, radius * 2), pygame.SRCALPHA)
+    pygame.draw.circle(bubble, (120, 200, 255, 70), (radius, radius), radius)
+    pygame.draw.circle(bubble, (190, 235, 255, 180), (radius, radius), radius, 3)
+    return bubble
 
 
 class Plane:
@@ -66,7 +76,8 @@ class Plane:
         self.vy = FLAP_IMPULSE
         self.angle = TILT_UP
         if particles is not None:
-            particles.puff(self.x - 26, self.y + 14, 3)
+            particles.puff(self.x - 26, self.y + 14, 3,
+                           color=PLANE_TRAILS.get(self.color, WHITE))
 
     def kill(self) -> None:
         self.state = "dead"
@@ -95,7 +106,7 @@ class Plane:
             speed = 7.0 if self.vy < 0 else 3.4
             self.angle += (target - self.angle) * min(1.0, dt * speed)
         else:  # dead
-            self.vy = min(MAX_FALL_SPEED, self.vy + GRAVITY * 1.25 * dt)
+            self.vy = min(MAX_FALL_SPEED, self.vy + GRAVITY * 1.25 * gravity_scale * dt)
             self.y += self.vy * dt
             self.angle += self.spin * dt
 
@@ -103,7 +114,8 @@ class Plane:
             self._puff_timer += dt
             if self._puff_timer > 0.11:
                 self._puff_timer = 0.0
-                particles.puff(self.x - 30, self.y + 12, 1, speed=40)
+                particles.puff(self.x - 30, self.y + 12, 1, speed=40,
+                               color=PLANE_TRAILS.get(self.color, WHITE))
 
     # ------------------------------------------------------------------ visuals
     def current_frame(self) -> pygame.Surface:
@@ -157,17 +169,25 @@ class Plane:
 
         if self.shield:
             radius = 46 + int(math.sin(self.frame_time * 7.0) * 3)
-            bubble = pygame.Surface((radius * 2, radius * 2), pygame.SRCALPHA)
-            pygame.draw.circle(bubble, (120, 200, 255, 70), (radius, radius), radius)
-            pygame.draw.circle(bubble, (190, 235, 255, 180), (radius, radius), radius, 3)
+            bubble = _shield_bubble(radius)
             surface.blit(bubble, bubble.get_rect(center=rect.center))
 
-        shadow = sprite.copy()
-        shadow.fill((0, 0, 0, 90), special_flags=pygame.BLEND_RGBA_MULT)
+        shadow = assets.tinted(sprite, (0, 0, 0, 90))
         surface.blit(shadow, rect.move(3, 5))
         surface.blit(sprite, rect)
 
+        if self.state == "flying":
+            # Two cheap arcs read as a spinning propeller vortex and avoid a
+            # per-frame transparent surface allocation.
+            cx, cy = rect.centerx - 23, rect.centery + 8
+            phase = self.frame_time * 15.0
+            color = PLANE_TRAILS.get(self.color, WHITE)
+            pygame.draw.arc(surface, color, pygame.Rect(cx - 10, cy - 10, 20, 20),
+                            phase, phase + 4.4, 1)
+            pygame.draw.arc(surface, color, pygame.Rect(cx - 7, cy - 7, 14, 14),
+                            -phase, -phase + 3.8, 1)
+
         if self.flash > 0.0:
-            glow = sprite.copy()
-            glow.fill((*WHITE, int(220 * min(1.0, self.flash * 4))), special_flags=pygame.BLEND_RGBA_MULT)
+            alpha = int(220 * min(1.0, self.flash * 4)) // 16 * 16
+            glow = assets.tinted(sprite, (*WHITE, alpha))
             surface.blit(glow, rect, special_flags=pygame.BLEND_RGBA_ADD)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import random
 
 import pygame
@@ -16,7 +17,10 @@ class Audio:
         self.settings = settings
         self.hover_silenced_until = 0
         self.music = MusicPlayer()
-        self.available = pygame.mixer.get_init() is not None
+        self.available = (
+            pygame.mixer.get_init() is not None
+            and os.environ.get("BOTYARAPLANE_DISABLE_AUDIO") != "1"
+        )
         if self.available:
             pygame.mixer.set_num_channels(24)
             pygame.mixer.set_reserved(1)  # channel 0 belongs to the music
@@ -47,7 +51,10 @@ class Audio:
         channel = pygame.mixer.find_channel(True)
         if channel is None:
             return
-        sound.set_volume(min(1.0, gain))
+        # Keep the shared Sound at its default unity volume. Sound.set_volume()
+        # also changes sounds already playing on other channels, whereas a
+        # channel gain is local to this playback and remains independent.
+        channel.set_volume(min(1.0, gain))
         channel.play(sound)
 
     def suppress_hover(self, seconds: float = 1.0) -> None:
@@ -62,7 +69,8 @@ class Audio:
 
     # ------------------------------------------------------------------ music
     def play_music(self, track: str) -> None:
-        self.music.play(track)
+        if self.available:
+            self.music.play(track)
 
     def stop_music(self) -> None:
         self.music.stop()

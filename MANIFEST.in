@@ -1,0 +1,7 @@
+include README.md README.ru.md LICENSE main.py
+recursive-include assets *
+recursive-include botyaraplane *.py
+recursive-include docs/screenshots *.png
+recursive-include packaging *.spec
+recursive-include tests *.py
+recursive-include tools *.py

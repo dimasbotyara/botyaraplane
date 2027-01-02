@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
 from typing import Callable, Iterable, Sequence
 
 import pygame
@@ -49,14 +50,26 @@ def draw_panel(
 ) -> None:
     """Kenney's rounded parchment panel, stretched to ``rect``."""
     if shadow:
-        ghost = assets.nine_slice(PANEL_IMG, (rect.w, rect.h), 26).copy()
-        ghost.fill((0, 0, 0, 120), special_flags=pygame.BLEND_RGBA_MULT)
+        ghost = assets.tinted(assets.nine_slice(PANEL_IMG, (rect.w, rect.h), 26), (0, 0, 0, 120))
         surface.blit(ghost, (rect.x + 6, rect.y + 8))
     panel = assets.nine_slice(PANEL_IMG, (rect.w, rect.h), 26)
     if alpha < 255:
-        panel = panel.copy()
-        panel.fill((255, 255, 255, alpha), special_flags=pygame.BLEND_RGBA_MULT)
+        panel = assets.tinted(panel, (255, 255, 255, alpha))
     surface.blit(panel, rect.topleft)
+
+
+@lru_cache(maxsize=384)
+def _alpha_layer(size: tuple[int, int], color: tuple[int, ...], radius: int) -> pygame.Surface:
+    layer = pygame.Surface(size, pygame.SRCALPHA)
+    pygame.draw.rect(layer, color, layer.get_rect(), border_radius=radius)
+    return layer
+
+
+@lru_cache(maxsize=32)
+def _dim_veil(size: tuple[int, int], alpha: int, color: tuple[int, int, int]) -> pygame.Surface:
+    veil = pygame.Surface(size, pygame.SRCALPHA)
+    veil.fill((*color, alpha))
+    return veil
 
 
 def draw_soft_rect(
@@ -68,8 +81,7 @@ def draw_soft_rect(
     border_color: Sequence[int] | None = None,
 ) -> None:
     if len(color) == 4:
-        layer = pygame.Surface(rect.size, pygame.SRCALPHA)
-        pygame.draw.rect(layer, color, layer.get_rect(), border_radius=radius)
+        layer = _alpha_layer(tuple(rect.size), tuple(color), radius)
         surface.blit(layer, rect.topleft)
     else:
         pygame.draw.rect(surface, color, rect, border_radius=radius)
@@ -78,8 +90,11 @@ def draw_soft_rect(
 
 
 def draw_dim(surface: pygame.Surface, alpha: int = 140, color=(14, 18, 30)) -> None:
-    veil = pygame.Surface(surface.get_size(), pygame.SRCALPHA)
-    veil.fill((*color, alpha))
+    # Fade alpha in 16-value buckets so the cached veil is reused during the
+    # game-over animation instead of allocating a new surface every frame.
+    alpha = max(0, min(255, int(alpha)))
+    alpha = 255 if alpha == 255 else alpha // 16 * 16
+    veil = _dim_veil(surface.get_size(), alpha, tuple(color))
     surface.blit(veil, (0, 0))
 
 
@@ -179,18 +194,16 @@ class Button(Widget):
         image_path = BUTTON_SMALL_IMG if self.small else BUTTON_IMG
         sprite = assets.nine_slice(image_path, rect.size, 20)
 
-        shadow = sprite.copy()
-        shadow.fill((0, 0, 0, 110), special_flags=pygame.BLEND_RGBA_MULT)
+        shadow = assets.tinted(sprite, (0, 0, 0, 110))
         surface.blit(shadow, (rect.x + 3, rect.y + 5 + lift))
 
         if not self.enabled:
-            sprite = sprite.copy()
-            sprite.fill((120, 120, 128, 255), special_flags=pygame.BLEND_RGBA_MULT)
+            sprite = assets.tinted(sprite, (120, 120, 128, 255))
         surface.blit(sprite, rect.topleft)
 
         if self.anim > 0.02 and self.enabled:
-            glow = sprite.copy()
-            glow.fill((int(70 * self.anim), int(60 * self.anim), 0, 0), special_flags=pygame.BLEND_RGBA_ADD)
+            step = int(16 * self.anim)
+            glow = assets.tinted(sprite, (step * 4, step * 3, 0, 0), add=True)
             surface.blit(glow, rect.topleft)
 
         fonts = app.fonts if app else None
@@ -206,8 +219,7 @@ class Button(Widget):
             surface.blit(text, (tx, rect.centery - text.get_height() // 2))
             if icon is not None:
                 if not self.enabled:
-                    icon = icon.copy()
-                    icon.fill((150, 150, 158, 255), special_flags=pygame.BLEND_RGBA_MULT)
+                    icon = assets.tinted(icon, (150, 150, 158, 255))
                 surface.blit(icon, icon.get_rect(midright=(tx - 6, rect.centery)))
 
 
@@ -263,17 +275,20 @@ class Row(Widget):
     def draw_background(self, surface: pygame.Surface, focused: bool) -> None:
         if self.anim > 0.01:
             glow = self.rect.inflate(int(8 * self.anim), int(4 * self.anim))
-            draw_soft_rect(surface, glow, (*YELLOW, int(210 * self.anim)), radius=8)
+            alpha = int(210 * self.anim) // 16 * 16
+            draw_soft_rect(surface, glow, (*YELLOW, alpha), radius=8)
         draw_soft_rect(surface, self.rect, (*PAPER_DARK, 90), radius=8)
 
     def draw_label(self, surface: pygame.Surface, app) -> None:
+        label = self.label
         app.fonts.draw(
             surface,
-            self.label,
+            label,
             (self.rect.x + 16, self.rect.centery),
             "body",
             INK,
             valign="center",
+            scale=app.fonts.fit_scale(label, "body", self.rect.w - 32),
         )
 
 
@@ -371,8 +386,7 @@ class OptionRow(Row):
         alpha = 255 if self.anim > 0.4 else 150
         for index, x in ((ICON_CHEVRON_LEFT, self.rect.right - 226),
                          (ICON_CHEVRON_RIGHT, self.rect.right - 38)):
-            arrow = assets.tile_inverted(index).copy()
-            arrow.fill((255, 255, 255, alpha), special_flags=pygame.BLEND_RGBA_MULT)
+            arrow = assets.tinted(assets.tile_inverted(index), (255, 255, 255, alpha))
             surface.blit(arrow, (x, self.rect.centery - 8))
 
 
@@ -560,6 +574,8 @@ class WidgetList:
                 widget = self.focused
                 return bool(widget and widget.on_adjust(1, app))
             if event.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
+                if getattr(event, "repeat", False):
+                    return True
                 widget = self.focused
                 if widget is not None:
                     widget.on_activate(app)

@@ -85,12 +85,20 @@ DIFFICULTIES = {
     },
 }
 DIFFICULTY_ORDER = ("easy", "normal", "hard")
+GAME_MODES = ("classic", "daily", "purist")
 
 # --------------------------------------------------------------------------------------
 # Planes (sprite prefix -> unlock price in stars)
 # --------------------------------------------------------------------------------------
 PLANE_COLORS = ("Blue", "Green", "Red", "Yellow")
 PLANE_PRICES = {"Blue": 0, "Green": 40, "Red": 120, "Yellow": 260}
+#: Distinct engine-trail tint per plane (a cosmetic hangar perk).
+PLANE_TRAILS = {
+    "Blue": (165, 215, 255),
+    "Green": (155, 235, 150),
+    "Red": (255, 150, 135),
+    "Yellow": (255, 225, 120),
+}
 
 # --------------------------------------------------------------------------------------
 # Cursor-pack tiles used as cursors and UI icons (see assets/kenney_cursor-pixel-pack)

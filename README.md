@@ -2,7 +2,7 @@
 
 🌍 English | [Русский](README.ru.md)
 
-A big, loud, pixel-perfect Flappy-Bird-style game written in **Python + pygame** — only
+A big, loud, pixel-perfect Flappy-Bird-style game written in **Python + pygame-ce** — only
 instead of a bird you fly a tiny biplane through five rotating biomes, grab stars, buy
 new planes in the hangar and chase medals.
 
@@ -13,12 +13,27 @@ new planes in the hangar and chase medals.
 ## 🚀 Quick start
 
 ```bash
-pip install pygame-ce     # or: pip install pygame
+python -m pip install .       # installs pygame-ce and bundles all assets
+botyaraplane                  # console entry point
+# or, directly from a source checkout:
+python -m pip install pygame-ce
 python main.py
 ```
 
-Python 3.10+ is required. No other dependencies — NumPy is used **if** it happens to be
-installed (it only speeds up the music generator), and everything else ships in the repo.
+Python 3.10+ is required. NumPy is optional and only speeds up the music generator;
+the game itself uses `pygame-ce` and the assets shipped in this repository.
+
+### Version 0.1.4
+* **Stable simulation and better input** — a real fixed-timestep loop, touch-to-mouse
+  mapping, remappable flap/pause/mute keys, and repeat-safe gameplay controls.
+* **Window settings that stick** — manual resize, fit-to-desktop, fullscreen and scale
+  choices are persisted without drifting away from the actual window size.
+* **More ways to fly** — classic, deterministic daily-seed and purist modes; purist
+  disables power-ups and combo bonuses. A saved best-run ghost can replay your trajectory.
+* **More juice, less waste** — hit-stop, slow-motion death, speed lines, propeller vortex,
+  biome-specific music tempos, and cached glows/shadows/particles/veils.
+* **Packaging and CI** — `pyproject.toml`, a wheel with all assets, GitHub Actions tests,
+  and a PyInstaller spec for a standalone executable.
 
 ### Version 0.1.3
 * **Combo chains** — keep nailing PERFECT / EXCELLENT / BRILLIANT passes within
@@ -60,7 +75,11 @@ installed (it only speeds up the music generator), and everything else ships in 
 | Confirm / back | `ENTER` · `SPACE` / `ESC` |
 | Switch settings tabs | `TAB` / `SHIFT`+`TAB` |
 | Fullscreen | `F11` · `ALT`+`ENTER` |
-| Mute everything | `M` |
+| Mute everything | `M` (or your custom mute key) |
+| Touch / tablet | tap to flap and use the on-screen buttons |
+
+Flap, pause and mute keys can be changed in **Settings → Keys**. Built-in aliases
+remain available, and key repeat never causes an extra flap or restart.
 
 ---
 
@@ -72,6 +91,9 @@ installed (it only speeds up the music generator), and everything else ships in 
   HUD accent, star colour and matching foliage.
 * **Three difficulties** — easy / normal / hard change the gap size, scroll speed and how
   fast the world accelerates. Each keeps its own best score.
+* **Game modes** — classic, a deterministic daily seed shared by UTC date, and purist
+  (no power-ups or combo bonuses). Daily/purist records are tracked separately.
+* **Record ghost** — optionally race a translucent replay of your best saved trajectory.
 * **Fish-Pack HUD** — the score is drawn with the gold Kenney fish-pack digits, while the
   star counter, biome badge and power-up timers stay in their chips.
 * **PERFECT passes** — thread the exact middle of a gap for a bonus point and a popup.
@@ -93,10 +115,11 @@ installed (it only speeds up the music generator), and everything else ships in 
 ### Around the flight
 * **Main menu** with an animated backdrop, a live plane and a star/record badge.
 * **Pause overlay** that freezes the world mid-air.
-* **Settings** across four tabs: *Game* (language, difficulty, pixel font, particles,
-  screen shake), *Audio* (master / music / SFX sliders, mute), *Video* (window size,
-  fullscreen, pixel cursor, FPS) and *Data* (lifetime stats, reset progress).
-  Difficulty changes during a paused flight apply to the next run.
+* **Settings** across five tabs: *Game* (language, difficulty, mode, pixel font,
+  particles, shake and flash), *Audio* (master / music / SFX sliders, mute), *Video*
+  (scale, fit-to-desktop, fullscreen, custom resize, pixel cursor, FPS and ghost),
+  *Data* (lifetime stats, reset progress) and *Keys* (remappable controls).
+  Difficulty and mode changes during a paused flight apply to the next run.
 * **Hangar** — four planes, bought with stars, each with a name and a description.
 * **Records** — a top-scores table (10 saved runs; scroll or use ↑/↓) plus a lifetime flight log.
 * **Awards** — 12 achievements with toast notifications when they pop.
@@ -130,6 +153,9 @@ An award toast sliding in over the menu:
 
 ```
 main.py                  entry point
+pyproject.toml           pygame-ce dependency, console script and wheel metadata
+packaging/               PyInstaller standalone-build spec
+.github/workflows/       unit, autopilot, distribution and executable CI
 botyaraplane/
   app.py                 window, fixed-step loop, scene stack, 800×480 virtual canvas
   constants.py           palette, physics, difficulty tables, cursor-tile ids
@@ -162,18 +188,24 @@ A few details worth calling out:
   ground bitmap, and the foliage lines its base up with it (sampled across the sprite's
   width) so decor is planted even on steep dips.
 * **No music files were shipped with the art packs**, so `music.py` synthesises the
-  soundtracks at start-up (menu and randomly selected flight themes): square lead, pulse
-  arpeggio, triangle bass and noise drums, rendered into a seamless loop (in a background
-  thread when NumPy is missing).
+  soundtracks at start-up (menu plus biome-specific flight tempos): square lead, pulse
+  arpeggio, triangle bass and noise drums, rendered into a seamless loop. Biome variants
+  are generated lazily in a background thread when first needed.
 * **The custom cursor** is drawn from the Kenney cursor pack and swaps between pointer,
   hand, grab and blocked states; the glyphs double as UI icons all over the interface.
 
 ### Dev tools
 
 ```bash
+python -m pip install ".[dev]"
 python tools/playtest.py 70     # autopilot: 3 difficulties × 3 seeds, must all survive
 python tools/screenshots.py     # re-render every screen head-less into docs/screenshots/
 python tools/screenshots.py out # ...or into any other folder
+python -m pip install build && python -m build  # source distribution + wheel in dist/
+
+# standalone executable (from the repository root)
+python -m pip install ".[package]"
+pyinstaller --clean packaging/botyaraplane.spec
 ```
 
 Both run with the dummy SDL drivers, so they work over SSH and in CI. The screenshot

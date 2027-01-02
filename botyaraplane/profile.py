@@ -9,7 +9,7 @@ from dataclasses import asdict, dataclass, field, fields
 from typing import Any
 
 from . import paths
-from .constants import DIFFICULTY_ORDER, PLANE_COLORS, PLANE_PRICES
+from .constants import DIFFICULTY_ORDER, GAME_MODES, PLANE_COLORS, PLANE_PRICES
 
 MAX_RECORDS = 10
 
@@ -41,9 +41,36 @@ def _plane(value: Any) -> str:
     return value if value in PLANE_COLORS else "Blue"
 
 
+def _mode(value: Any) -> str:
+    return value if value in GAME_MODES else "classic"
+
+
+def _mode_key(mode: Any, difficulty: Any) -> str:
+    return f"{_mode(mode)}:{_difficulty(difficulty)}"
+
+
+def _ghost_samples(value: Any) -> list[list[float]]:
+    if not isinstance(value, list):
+        return []
+    clean: list[list[float]] = []
+    for sample in value[:2000]:
+        if not isinstance(sample, (list, tuple)) or len(sample) < 4:
+            continue
+        try:
+            row = [float(sample[index]) for index in range(4)]
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if all(math.isfinite(number) for number in row):
+            clean.append(row)
+    clean.sort(key=lambda row: row[0])
+    return clean
+
+
 @dataclass
 class Profile:
     best: dict[str, int] = field(default_factory=dict)        # difficulty -> best score
+    mode_best: dict[str, int] = field(default_factory=dict)   # "mode:difficulty" -> best
+    ghosts: dict[str, list[list[float]]] = field(default_factory=dict)
     records: list[dict[str, Any]] = field(default_factory=list)
     stars: int = 0                                            # spendable
     total_stars: int = 0                                      # lifetime
@@ -76,6 +103,23 @@ class Profile:
             self.best = {}
         self.best = {key: _integer(value) for key, value in self.best.items()
                      if key in DIFFICULTY_ORDER}
+        raw_mode_best = self.mode_best if isinstance(self.mode_best, dict) else {}
+        self.mode_best = {}
+        for key, value in raw_mode_best.items():
+            if not isinstance(key, str) or ":" not in key:
+                continue
+            mode, difficulty = key.split(":", 1)
+            if mode in GAME_MODES and difficulty in DIFFICULTY_ORDER:
+                self.mode_best[_mode_key(mode, difficulty)] = _integer(value)
+        raw_ghosts = self.ghosts if isinstance(self.ghosts, dict) else {}
+        self.ghosts = {}
+        for key, value in raw_ghosts.items():
+            if not isinstance(key, str) or ":" not in key:
+                continue
+            mode, difficulty = key.split(":", 1)
+            samples = _ghost_samples(value)
+            if mode in GAME_MODES and difficulty in DIFFICULTY_ORDER and samples:
+                self.ghosts[_mode_key(mode, difficulty)] = samples
         for name in ("stars", "total_stars", "games", "total_score", "crashes", "perfects"):
             setattr(self, name, _integer(getattr(self, name)))
         self.total_distance = _number(self.total_distance)
@@ -100,6 +144,10 @@ class Profile:
             clean.update(score=score, stars=_integer(record.get("stars")),
                          difficulty=_difficulty(record.get("difficulty")),
                          plane=_plane(record.get("plane")), date=date if isinstance(date, str) else "")
+            if record.get("mode") in GAME_MODES and record.get("mode") != "classic":
+                clean["mode"] = record["mode"]
+            else:
+                clean.pop("mode", None)
             self.records.append(clean)
         self.records.sort(key=lambda record: -record["score"])
         del self.records[MAX_RECORDS:]
@@ -117,12 +165,22 @@ class Profile:
         self.save()
 
     # ---------------------------------------------------------------- queries
-    def best_for(self, difficulty: str) -> int:
-        return int(self.best.get(difficulty, 0))
+    def best_for(self, difficulty: str, mode: str = "classic") -> int:
+        if _mode(mode) == "classic":
+            return int(self.best.get(_difficulty(difficulty), 0))
+        return int(self.mode_best.get(_mode_key(mode, difficulty), 0))
 
     @property
     def best_overall(self) -> int:
-        return max([0, *self.best.values()])
+        return max([0, *self.best.values(), *self.mode_best.values()])
+
+    def save_ghost(self, difficulty: str, mode: str, samples: list[list[float]]) -> None:
+        clean = _ghost_samples(samples)
+        if clean:
+            self.ghosts[_mode_key(mode, difficulty)] = clean
+
+    def ghost_for(self, difficulty: str, mode: str = "classic") -> list[list[float]]:
+        return self.ghosts.get(_mode_key(mode, difficulty), [])
 
     def is_unlocked(self, color: str) -> bool:
         return color in self.unlocked
@@ -145,6 +203,7 @@ class Profile:
     def register_run(self, run: dict[str, Any]) -> bool:
         """Fold a finished run into the profile. Returns ``True`` on a new record."""
         difficulty = _difficulty(run.get("difficulty"))
+        mode = _mode(run.get("mode"))
         score = _integer(run.get("score"))
         stars = _integer(run.get("stars"))
 
@@ -157,21 +216,24 @@ class Profile:
         self.crashes += 1 if run.get("crashed") else 0
         self.perfects += _integer(run.get("perfects"))
 
-        is_record = score > self.best_for(difficulty)
+        is_record = score > self.best_for(difficulty, mode)
         if is_record:
-            self.best[difficulty] = score
+            if mode == "classic":
+                self.best[difficulty] = score
+            else:
+                self.mode_best[_mode_key(mode, difficulty)] = score
 
         if score > 0:
-            self.records.insert(
-                0,
-                {
-                    "score": score,
-                    "stars": stars,
-                    "difficulty": difficulty,
-                    "plane": _plane(run.get("plane")),
-                    "date": time.strftime("%d.%m.%y"),
-                },
-            )
+            record = {
+                "score": score,
+                "stars": stars,
+                "difficulty": difficulty,
+                "plane": _plane(run.get("plane")),
+                "date": time.strftime("%d.%m.%y"),
+            }
+            if mode != "classic":
+                record["mode"] = mode
+            self.records.insert(0, record)
             self.records.sort(key=lambda r: -r["score"])
             del self.records[MAX_RECORDS:]
         return is_record

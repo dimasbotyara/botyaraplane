@@ -25,6 +25,17 @@ FOLIAGE_BY_THEME = {
     "rock": (22, 23, 24, 25, 26, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61),
 }
 
+# Path construction is surprisingly hot when done per item, per frame.
+_PATH_CACHE: dict[int, object] = {}
+
+
+def _foliage_path(number: int):
+    path = _PATH_CACHE.get(number)
+    if path is None:
+        path = paths.FOLIAGE / "PNG" / "Default size" / f"foliagePack_{number:03d}.png"
+        _PATH_CACHE[number] = path
+    return path
+
 
 class Foliage:
     """A line of non-blocking scenery planted on the ground horizon.
@@ -70,16 +81,17 @@ class Foliage:
         ground = self.ground
         if ground is None:
             return float(VIRTUAL_H - GROUND_H)
-        step = max(1, width // 4)
-        samples = list(range(x, x + width, step))
-        samples.append(x + width - 1)
-        return max(ground.top_at(column) for column in samples)
+        # Three well-spaced samples are enough for the silhouette and avoid
+        # dozens of Python-level top_at calls for every decorative item.
+        left = x
+        middle = x + max(1, width // 2)
+        right = x + max(0, width - 1)
+        return max(ground.top_at(left), ground.top_at(middle), ground.top_at(right))
 
     def draw(self, surface: pygame.Surface) -> None:
         for item in self.items:
             number = int(item["number"])
-            path = paths.FOLIAGE / "PNG" / "Default size" / f"foliagePack_{number:03d}.png"
-            sprite = assets.scaled_by(path, float(item["scale"]))
+            sprite = assets.scaled_by(_foliage_path(number), float(item["scale"]))
             x = int(float(item["x"]))
             y = int(self._base_line(x, sprite.get_width())) - sprite.get_height()
             surface.blit(sprite, (x, y))

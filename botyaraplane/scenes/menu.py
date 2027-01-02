@@ -79,7 +79,7 @@ class MenuScene(Scene):
         self.mute_button = IconButton(
             pygame.Rect(VIRTUAL_W - 54, 12, 40, 40),
             lambda: CUR_BLOCKED if self.settings.muted else ICON_AUDIO,
-            lambda a: a.audio.toggle_mute(),
+            lambda a: a.toggle_mute(),
         )
         self.widgets.add(self.mute_button)
 

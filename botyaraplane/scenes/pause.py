@@ -22,6 +22,7 @@ from .base import Scene
 class PauseScene(Scene):
     opaque = False
     update_below = False   # the game world holds its breath
+    title_key = "play.paused"
 
     def __init__(self, app, play_scene) -> None:
         super().__init__(app)
@@ -65,8 +66,9 @@ class PauseScene(Scene):
 
     # ------------------------------------------------------------------ frame
     def handle_event(self, event: pygame.event.Event) -> bool:
-        if event.type == pygame.KEYDOWN and event.key in (pygame.K_ESCAPE, pygame.K_p):
-            self.resume()
+        if event.type == pygame.KEYDOWN and event.key in self.settings.keys_for("pause"):
+            if not getattr(event, "repeat", False):
+                self.resume()
             return True
         return self.widgets.handle_event(event, self.app)
 

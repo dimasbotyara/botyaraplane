@@ -94,6 +94,24 @@ ALT_GAME_SONG = {
 
 SONGS = {"menu": MENU_SONG, "game": GAME_SONG, "game_alt": ALT_GAME_SONG}
 
+# Biome variations share the composed material but deliberately change the tempo,
+# so a new biome is audible without shipping five large audio files.
+BIOME_SONGS = {
+    "game_grass": {**GAME_SONG, "bpm": 138},
+    "game_dirt": {**ALT_GAME_SONG, "bpm": 126},
+    "game_snow": {**GAME_SONG, "bpm": 148},
+    "game_ice": {**ALT_GAME_SONG, "bpm": 116},
+    "game_rock": {**GAME_SONG, "bpm": 156},
+}
+BIOME_TRACKS = {
+    "grass": "game_grass",
+    "dirt": "game_dirt",
+    "snow": "game_snow",
+    "ice": "game_ice",
+    "rock": "game_rock",
+}
+ALL_SONGS = {**SONGS, **BIOME_SONGS}
+
 
 # --------------------------------------------------------------------------------------
 # Waveforms
@@ -274,6 +292,7 @@ class MusicPlayer:
         self._channel: pygame.mixer.Channel | None = None
         self._thread: threading.Thread | None = None
         self._lock = threading.Lock()
+        self._pending: set[str] = set()
         self._failed = False
 
     # ------------------------------------------------------------------ build
@@ -283,20 +302,33 @@ class MusicPlayer:
         self._thread = threading.Thread(target=self._generate_all, daemon=True)
         self._thread.start()
 
+    def _render_track(self, name: str) -> None:
+        song = ALL_SONGS[name]
+        freq, _size, channels = pygame.mixer.get_init()
+        channels = 2 if channels >= 2 else 1
+        samples = _render_song_np(song, freq) if _np is not None else _render_song_py(song, freq)
+        sound = _to_sound(samples, channels)
+        if sound is None:
+            return
+        with self._lock:
+            self.tracks[name] = sound
+            self._pending.discard(name)
+            if self.current == name:
+                self._start(name)
+
     def _generate_all(self) -> None:
         try:
-            freq, _size, channels = pygame.mixer.get_init()
-            channels = 2 if channels >= 2 else 1
-            for name, song in SONGS.items():
-                samples = _render_song_np(song, freq) if _np is not None else _render_song_py(song, freq)
-                sound = _to_sound(samples, channels)
-                if sound is None:
-                    continue
-                with self._lock:
-                    self.tracks[name] = sound
-                    if self.current == name:
-                        self._start(name)
+            for name in SONGS:
+                self._render_track(name)
         except Exception:
+            self._failed = True
+
+    def _generate_one(self, name: str) -> None:
+        try:
+            self._render_track(name)
+        except Exception:
+            with self._lock:
+                self._pending.discard(name)
             self._failed = True
 
     # ------------------------------------------------------------------ playback
@@ -314,12 +346,18 @@ class MusicPlayer:
         self._channel.play(sound, loops=-1, fade_ms=600)
 
     def play(self, name: str) -> None:
+        if not pygame.mixer.get_init():
+            return
         if self.current == name and self._channel is not None and self._channel.get_busy():
             return
         self.current = name
         with self._lock:
             if name in self.tracks:
                 self._start(name)
+                return
+            if name in ALL_SONGS and name not in self._pending:
+                self._pending.add(name)
+                threading.Thread(target=self._generate_one, args=(name,), daemon=True).start()
 
     def stop(self) -> None:
         self.current = None

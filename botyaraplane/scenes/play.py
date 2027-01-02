@@ -2,26 +2,17 @@
 
 from __future__ import annotations
 
-import math
 import random
+import time
 
 import pygame
 
 from ..achievements import AWARDS_BY_KEY, evaluate
-from .. import paths
-from ..assets import assets
 from ..constants import (
     DIFFICULTIES,
-    ICON_HOURGLASS,
     ICON_RESTART,
-    ICON_SHIELD_FULL,
-    ICON_MAGNET,
-    ICON_SPARKLE,
-    INK,
-    INK_SOFT,
     MAGNET_RADIUS,
     MEDAL_THRESHOLDS,
-    PAPER,
     PLANE_START_Y,
     POWERUP_DURATION,
     SLOWMO_FACTOR,
@@ -33,61 +24,34 @@ from ..constants import (
     YELLOW,
 )
 from ..i18n import achievement_text, t
-from ..ui import Button, WidgetList, draw_dim, draw_panel, draw_soft_rect
+from ..music import BIOME_TRACKS
+from ..ui import Button, WidgetList
 from ..world import Background, Foliage, Ground, ObstacleField, ParticleSystem, Plane, theme_at
 from .base import Scene
-from .common import draw_word
+from .play_effects import (
+    EMOTE_SIZE,
+    POWER_COLORS,
+    POWER_ICONS,
+    ActiveEmote,
+    FloatingText,
+    PlayEffectsMixin,
+)
+from .play_hud import HUD_NUMBER_SCALE, PlayHudMixin
+from .play_over import OVER_NUMBER_SCALE, PlayOverMixin
 
-POWER_ICONS = {
-    "shield": (ICON_SHIELD_FULL,),
-    "slowmo": ICON_HOURGLASS,
-    "magnet": (ICON_MAGNET,),
-}
-POWER_COLORS = {
-    "shield": (120, 200, 255),
-    "slowmo": (190, 160, 255),
-    "magnet": (255, 190, 90),
-}
-
-# Scores are drawn with the Kenney fish-pack HUD digits (hud_number_X.png),
-# sourced from the 128px Double set so they stay crisp when scaled.
-HUD_NUMBER_SCALE = 0.56    # ~44 px glyph: the big centred score while flying
-OVER_NUMBER_SCALE = 0.43   # ~34 px glyph: score / best rows on the game-over card
+# Keep the old import surface available while the implementation lives in the
+# dedicated rendering modules above.
+__all__ = [
+    "PlayScene", "FloatingText", "ActiveEmote", "POWER_ICONS", "POWER_COLORS",
+    "HUD_NUMBER_SCALE", "OVER_NUMBER_SCALE", "EMOTE_SIZE",
+]
 
 COMBO_WINDOW = 3.0         # seconds a perfect-pass chain stays alive
 COMBO_REWARDS = {3: 1, 5: 2, 8: 3, 12: 5}   # combo level -> bonus stars
 COMBO_COLOR = (255, 120, 190)   # pink counter that pops next to the accolade
-EMOTE_SIZE = 40            # px — emotes read better a touch smaller than 48
 
 
-class FloatingText:
-    __slots__ = ("text", "x", "y", "life", "color", "role")
-
-    def __init__(self, text: str, x: float, y: float, color=WHITE, role: str = "body") -> None:
-        self.text = text
-        self.x = x
-        self.y = y
-        self.life = 1.1
-        self.color = color
-        self.role = role
-
-
-class ActiveEmote:
-    """A brief decorative reaction that rides along with the plane."""
-
-    __slots__ = ("name", "dx", "dy", "rise", "life", "duration", "style")
-
-    def __init__(self, name: str, dx: float, dy: float, style: int) -> None:
-        self.name = name
-        self.dx = dx            # offset from the plane, captured at spawn
-        self.dy = dy
-        self.rise = 0.0         # gentle float-up accumulated over the lifetime
-        self.life = 3.0
-        self.duration = 3.0
-        self.style = style
-
-
-class PlayScene(Scene):
+class PlayScene(PlayHudMixin, PlayOverMixin, PlayEffectsMixin, Scene):
     opaque = True
     music = "game"
 
@@ -95,13 +59,27 @@ class PlayScene(Scene):
         super().__init__(app)
         # Changing settings while paused applies to the next flight, not this run.
         self.difficulty = app.settings.difficulty
+        self.mode = app.settings.mode
         self.config = DIFFICULTIES[self.difficulty]
         self.theme_index = 0
         self.obstacles_passed = 0
+        self.difficulty_bonus = 0.0
+        self.hitstop = 0.0
+        self._line_timer = 0.0
+        self._veil: pygame.Surface | None = None
         theme = theme_at(0)
-        self.field = ObstacleField(self.config, theme)
+        # Daily runs are identical for everyone playing on the same UTC date.
+        # Classic runs retain the tools' global-seed behaviour for reproducible
+        # autopilot tests.
+        field_rng = None
+        if self.mode == "daily":
+            day = time.strftime("%Y-%m-%d", time.gmtime())
+            field_rng = random.Random(f"botyaraplane-daily:{day}:{self.difficulty}")
+        self.field = ObstacleField(self.config, theme, rng=field_rng)
+        self.field.powerups_enabled = self.mode != "purist"
+        self.bonuses_enabled = self.mode != "purist"
 
-        self.music = random.choice(("game", "game_alt"))
+        self.music = BIOME_TRACKS[theme.key]
         # Cosmetic surprises use a private RNG so they never change obstacle rolls.
         self.reaction_rng = random.Random()
         self.background = Background(theme)
@@ -110,6 +88,15 @@ class PlayScene(Scene):
         self.particles = ParticleSystem(app.settings.particle_scale)
         self.plane = Plane(app.settings.plane)
         self.world_surface = pygame.Surface((VIRTUAL_W, VIRTUAL_H)).convert()
+        self.ghost_path = (self.profile.ghost_for(self.difficulty, self.mode)
+                           if self.mode != "purist" else [])
+        self.ghost_plane = Plane(app.settings.plane) if self.ghost_path else None
+        if self.ghost_plane is not None:
+            self.ghost_plane.state = "flying"
+        self.ghost_time = 0.0
+        self.ghost_index = 0
+        self.ghost_samples: list[list[float]] = []
+        self._ghost_sample_timer = 0.0
 
         self.state = "ready"
         self.score = 0
@@ -140,6 +127,10 @@ class PlayScene(Scene):
         self.plane.reset(y=PLANE_START_Y)
 
     # ------------------------------------------------------------------ setup
+    @property
+    def caption_key(self) -> str:
+        return "play.game_over" if self.state in ("dying", "over") else "play.flying"
+
     def on_enter(self) -> None:
         self.audio.play("ready", 0.7)
 
@@ -150,9 +141,15 @@ class PlayScene(Scene):
 
     # ------------------------------------------------------------------ input
     def handle_event(self, event: pygame.event.Event) -> bool:
+        repeated = bool(getattr(event, "repeat", False))
         if self.state == "over":
             if event.type == pygame.KEYDOWN:
-                if event.key == pygame.K_ESCAPE:
+                if repeated and event.key in (
+                    *self.settings.keys_for("pause"), pygame.K_r,
+                    pygame.K_SPACE, pygame.K_RETURN, pygame.K_KP_ENTER,
+                ):
+                    return True
+                if event.key in self.settings.keys_for("pause"):
                     self._to_menu()
                     return True
                 if event.key == pygame.K_r:
@@ -166,10 +163,12 @@ class PlayScene(Scene):
             return self.widgets.handle_event(event, self.app)
 
         if event.type == pygame.KEYDOWN:
-            if event.key in (pygame.K_ESCAPE, pygame.K_p):
+            if repeated:
+                return True
+            if event.key in self.settings.keys_for("pause"):
                 self._pause()
                 return True
-            if event.key in (pygame.K_SPACE, pygame.K_w, pygame.K_UP):
+            if event.key in self.settings.keys_for("flap"):
                 self._flap()
                 return True
         elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
@@ -181,7 +180,7 @@ class PlayScene(Scene):
         if self.state in ("ready", "playing"):
             if self.state == "ready":
                 self.state = "playing"
-                self.field.ensure_ahead()
+                self.field.ensure_ahead(self.difficulty_bonus)
             self.plane.flap(self.particles)
             self.audio.play_any(("flap", "flap_alt"), 0.55)
 
@@ -261,18 +260,62 @@ class PlayScene(Scene):
         self.plane.update(dt, None)
         self.particles.update(dt, speed * 0.4)
 
+    def _sample_ghost(self, dt: float) -> None:
+        self._ghost_sample_timer += dt
+        if self._ghost_sample_timer < 0.1 or len(self.ghost_samples) >= 2000:
+            return
+        self._ghost_sample_timer = 0.0
+        self.ghost_samples.append([
+            round(self.run_time, 3), round(self.plane.x, 2), round(self.plane.y, 2),
+            round(self.plane.angle, 2),
+        ])
+
+    def _update_ghost(self, dt: float) -> None:
+        if self.ghost_plane is None or not self.ghost_path:
+            return
+        self.ghost_time += dt
+        path = self.ghost_path
+        while (self.ghost_index + 1 < len(path)
+               and path[self.ghost_index + 1][0] <= self.ghost_time):
+            self.ghost_index += 1
+        if self.ghost_time > path[-1][0]:
+            return
+        first = path[self.ghost_index]
+        second = path[min(self.ghost_index + 1, len(path) - 1)]
+        span = second[0] - first[0]
+        amount = max(0.0, min(1.0, (self.ghost_time - first[0]) / span)) if span > 0 else 0.0
+        self.ghost_plane.x = first[1] + (second[1] - first[1]) * amount
+        self.ghost_plane.y = first[2] + (second[2] - first[2]) * amount
+        self.ghost_plane.angle = first[3] + (second[3] - first[3]) * amount
+        self.ghost_plane.frame_time = self.ghost_time
+
     def _update_playing(self, dt: float) -> None:
         speed = self.speed
+        self.difficulty_bonus = min(18.0, self.obstacles_passed * 0.5)
+        if self.hitstop > 0.0 and dt > 0.0:
+            # A short impact freeze sells the hit without changing simulation
+            # timestep or allowing collisions to be skipped.
+            self.hitstop = max(0.0, self.hitstop - dt)
+            self.plane.update(dt * 0.12, self.particles)
+            self.particles.update(dt * 0.12, speed * 0.1)
+            return
         self.run_time += dt
         self.distance += speed * dt / 10.0
+        if self.mode != "purist":
+            self._sample_ghost(dt)
+        self._update_ghost(dt)
 
         self.background.update(dt, speed)
         self.foliage.update(dt, speed)
         self.ground.update(dt, speed)
         magnet = (self.plane.x, self.plane.y) if "magnet" in self.powers else None
-        self.field.update(dt, speed, magnet, MAGNET_RADIUS)
+        self.field.update(dt, speed, magnet, MAGNET_RADIUS, self.difficulty_bonus)
         self.plane.update(dt, self.particles)
         self.particles.update(dt, speed * 0.25)
+        self._line_timer += dt
+        if self._line_timer >= 0.055 and speed > self.config["speed"] * 1.15:
+            self._line_timer = 0.0
+            self.particles.speed_lines(speed)
 
         if self.plane.y < 14:
             self.plane.y = 14
@@ -286,12 +329,16 @@ class PlayScene(Scene):
                 self._maybe_change_theme()
             else:
                 self.perfects += 1
-                self.score += 1
-                self.audio.play("perfect", 0.7)
-                self.particles.ring(pair.x + 54, pair.gap_center, (255, 230, 140), 12, 120)
-                self._show_accolade()
-                if self.reaction_rng.random() < 0.05:
-                    self._show_emote(self.reaction_rng.choice(("emote_star", "emote_stars", "emote_faceHappy", "emote_laugh")))
+                if self.bonuses_enabled:
+                    self.score += 1
+                    self.hitstop = max(self.hitstop, 0.045)
+                    self.audio.play("perfect", 0.7)
+                    self.particles.ring(pair.x + 54, pair.gap_center, (255, 230, 140), 12, 120)
+                    self._show_accolade()
+                    if self.reaction_rng.random() < 0.05:
+                        self._show_emote(self.reaction_rng.choice(("emote_star", "emote_stars", "emote_faceHappy", "emote_laugh")))
+                else:
+                    self.audio.play("point", 0.45)
 
         self._collect(dt)
         self._check_collisions()
@@ -305,6 +352,8 @@ class PlayScene(Scene):
             self.foliage.set_theme(theme)
             self.ground.set_theme(theme)
             self.field.set_theme(theme)
+            self.music = BIOME_TRACKS[theme.key]
+            self.audio.play_music(self.music)
             self.biomes_seen.add(theme.key)
             self.audio.play("whoosh", 0.5)
             self.floaters.append(
@@ -336,6 +385,10 @@ class PlayScene(Scene):
         ``COMBO_REWARDS`` drop a one-time star bonus (so a long chain pays out a
         bounded total instead of farming stars per pass).
         """
+        if not self.bonuses_enabled:
+            self.combo = 0
+            self.combo_timer = 0.0
+            return 0, 0
         self.combo = self.combo + 1 if self.combo_timer > 0.0 else 1
         self.combo_timer = COMBO_WINDOW
         bonus = COMBO_REWARDS.get(self.combo, 0)
@@ -413,6 +466,7 @@ class PlayScene(Scene):
         self.shield_saves += 1
         self.shake = 0.9
         self.flash = 0.6
+        self.hitstop = max(self.hitstop, 0.07)
         self.audio.play("shield", 0.9)
         self._collision_emote()
         self.particles.ring(self.plane.x, self.plane.y, (150, 220, 255), 18, 220)
@@ -433,6 +487,7 @@ class PlayScene(Scene):
             return
         self.state = "dying"
         self.death_timer = 0.0
+        self.hitstop = 0.0
         self.plane.kill()
         self.shake = 1.6 if self.settings.screen_shake else 0.0
         self.flash = 1.0
@@ -445,8 +500,10 @@ class PlayScene(Scene):
 
     def _update_dying(self, dt: float) -> None:
         self.death_timer += dt
-        self.plane.update(dt, None)
-        self.particles.update(dt, 0.0)
+        # Death is deliberately slowed down: the fall remains readable while
+        # the real-time timer still brings the result card up promptly.
+        self.plane.update(dt * 0.45, None, gravity_scale=0.65)
+        self.particles.update(dt * 0.45, 0.0)
         level = self._ground_level()
         if self.plane.y > level - 6:
             self.plane.y = level - 6
@@ -460,6 +517,11 @@ class PlayScene(Scene):
     def _finish(self) -> None:
         self.state = "over"
         self.over_anim = 0.0
+        if self.ghost_samples and self.ghost_samples[-1][0] < self.run_time:
+            self.ghost_samples.append([
+                round(self.run_time, 3), round(self.plane.x, 2), round(self.plane.y, 2),
+                round(self.plane.angle, 2),
+            ])
         self._summarise()
         self._build_over_buttons()
 
@@ -480,6 +542,7 @@ class PlayScene(Scene):
             "time": self.run_time,
             "distance": self.distance,
             "difficulty": self.difficulty,
+            "mode": self.mode,
             "plane": self.plane.color,
             "biomes": len(self.biomes_seen),
             "shield_saves": self.shield_saves,
@@ -487,6 +550,9 @@ class PlayScene(Scene):
         }
         self.medal = next((name for name, need in MEDAL_THRESHOLDS if self.score >= need), None)
         self.is_record = self.profile.register_run(run)
+        if (self.mode != "purist" and self.score > 0
+                and (self.is_record or not self.ghost_path)):
+            self.profile.save_ghost(self.difficulty, self.mode, self.ghost_samples)
         unlocked = evaluate(run, self.profile)
         self.profile.grant(unlocked)
         self.profile.save()
@@ -540,6 +606,7 @@ class PlayScene(Scene):
         self.background.draw(world)
         self.foliage.draw(world)
         self.field.draw(world)
+        self._draw_ghost(world)
         self.particles.draw(world)
         self.plane.draw(world)
         self.ground.draw(world)
@@ -547,13 +614,15 @@ class PlayScene(Scene):
         offset = (0, 0)
         if self.shake > 0.01 and self.settings.screen_shake:
             power = self.shake * 9
-            offset = (random.uniform(-power, power), random.uniform(-power, power))
+            offset = (self.reaction_rng.uniform(-power, power),
+                      self.reaction_rng.uniform(-power, power))
         surface.blit(world, offset)
 
-        if self.flash > 0.01:
-            veil = pygame.Surface((VIRTUAL_W, VIRTUAL_H), pygame.SRCALPHA)
-            veil.fill((255, 255, 255, int(120 * self.flash)))
-            surface.blit(veil, (0, 0))
+        if self.flash > 0.01 and self.settings.screen_flash:
+            if self._veil is None:
+                self._veil = pygame.Surface((VIRTUAL_W, VIRTUAL_H), pygame.SRCALPHA)
+            self._veil.fill((255, 255, 255, int(120 * self.flash)))
+            surface.blit(self._veil, (0, 0))
 
         self._draw_floaters(surface)
         self._draw_emotes(surface)
@@ -562,208 +631,3 @@ class PlayScene(Scene):
         self._draw_hud(surface)
         if self.state == "over":
             self._draw_over(surface)
-
-    # -- HUD ---------------------------------------------------------------
-    def _draw_number(self, surface: pygame.Surface, value: int, center: tuple[int, int], scale: float) -> None:
-        """Lay out Kenney fish-pack HUD digits with the game's soft drop shadow."""
-        text = str(value)
-        digits = [assets.hud_digit(char, scale) for char in text]
-        if not digits:
-            return
-        gap = assets.hud_digit_gap(digits[0])
-        total = sum(d.get_width() for d in digits) + gap * (len(digits) - 1)
-        x = center[0] - total // 2
-        baseline = center[1] + max(d.get_height() for d in digits) // 2
-        for digit in digits:
-            y = baseline - digit.get_height()
-            ghost = digit.copy()
-            ghost.fill((0, 0, 0, 110), special_flags=pygame.BLEND_RGBA_MULT)
-            surface.blit(ghost, (x + 3, y + 4))
-            surface.blit(digit, (x, y))
-            x += digit.get_width() + gap
-
-    def _draw_hud(self, surface: pygame.Surface) -> None:
-        if self.state in ("playing", "dying", "ready"):
-            self._draw_number(surface, self.score, (VIRTUAL_W // 2, 54), HUD_NUMBER_SCALE)
-
-        # stars + power-ups (top left)
-        star = assets.scaled_by("starGold.png", 0.55)
-        count = str(self.stars)
-        chip = pygame.Rect(8, 8, 34 + self.fonts.measure(count, "body", True)[0] + 14, 32)
-        draw_soft_rect(surface, chip, (*INK, 120), radius=9)
-        surface.blit(star, (chip.x + 6, chip.centery - star.get_height() // 2))
-        self.fonts.draw(surface, count, (chip.x + 36, chip.centery), "body", WHITE, bold=True,
-                        valign="center")
-
-        y = 48
-        for kind, remaining in self.powers.items():
-            self._draw_power_chip(surface, kind, (14, y), remaining / POWERUP_DURATION[kind])
-            y += 30
-        if self.plane.shield:
-            self._draw_power_chip(surface, "shield", (14, y), 1.0)
-
-        # biome + best (top right)
-        theme = theme_at(self.theme_index)
-        biome = t(f"biome.{theme.key}")
-        best = max(self.profile.best_for(self.difficulty), self.score)
-        best_text = f"{t('common.best')} {best}"
-        width = max(self.fonts.measure(biome, "tiny")[0],
-                    self.fonts.measure(best_text, "tiny")[0]) + 20
-        chip = pygame.Rect(VIRTUAL_W - 8 - width, 8, width, 38)
-        draw_soft_rect(surface, chip, (*INK, 120), radius=9)
-        self.fonts.draw(surface, biome, (chip.right - 10, chip.y + 6), "tiny", theme.accent,
-                        align="right")
-        self.fonts.draw(surface, best_text, (chip.right - 10, chip.y + 21), "tiny", YELLOW,
-                        align="right")
-
-        if self.settings.show_fps:
-            label = f"{self.app.fps_value:.0f} FPS"
-            chip = pygame.Rect(8, VIRTUAL_H - 28, self.fonts.measure(label, "tiny")[0] + 16, 20)
-            draw_soft_rect(surface, chip, (*INK, 120), radius=7)
-            self.fonts.draw(surface, label, chip.center, "tiny", WHITE, align="center",
-                            valign="center")
-
-    def _draw_power_chip(self, surface: pygame.Surface, kind: str, pos: tuple[int, int], ratio: float) -> None:
-        color = POWER_COLORS.get(kind, WHITE)
-        rect = pygame.Rect(pos[0], pos[1], 96, 24)
-        draw_soft_rect(surface, rect, (*INK, 180), radius=8, border=2, border_color=color)
-        icons = POWER_ICONS.get(kind, (ICON_SPARKLE,))
-        icon = assets.tile(icons[int(self.hint_phase * 3) % len(icons)]).copy()
-        icon.fill((*color, 255), special_flags=pygame.BLEND_RGBA_MULT)
-        surface.blit(icon, (rect.x + 4, rect.y + 4))
-        bar = pygame.Rect(rect.x + 24, rect.centery - 4, 64, 8)
-        draw_soft_rect(surface, bar, (60, 60, 75), radius=4)
-        fill = pygame.Rect(bar.x, bar.y, int(bar.w * max(0.0, min(1.0, ratio))), bar.h)
-        if fill.w > 1:
-            draw_soft_rect(surface, fill, color, radius=4)
-
-    def _draw_floaters(self, surface: pygame.Surface) -> None:
-        for floater in self.floaters:
-            alpha = max(0.0, min(1.0, floater.life / 1.1))
-            text = self.fonts.render(
-                floater.text, floater.role, floater.color, outline=INK, outline_width=2, bold=True
-            )
-            ghost = text.copy()
-            ghost.fill((255, 255, 255, int(255 * alpha)), special_flags=pygame.BLEND_RGBA_MULT)
-            surface.blit(ghost, ghost.get_rect(center=(int(floater.x), int(floater.y))))
-
-    def _emote_center(self, emote: ActiveEmote) -> tuple[int, int]:
-        """Emotes ride the plane: spawn offset plus the gentle float-up."""
-        return (
-            int(self.plane.x + emote.dx),
-            int(self.plane.y + emote.dy - emote.rise),
-        )
-
-    def _draw_emotes(self, surface: pygame.Surface) -> None:
-        for emote in self.emotes:
-            key = (emote.style, emote.name)
-            sprite = self._emote_cache.get(key)
-            if sprite is None:
-                source = assets.image(paths.EMOTES / f"Style {emote.style}" / f"{emote.name}.png")
-                # Nearest-neighbour scaling keeps the pack's pixel art sharp.
-                sprite = pygame.transform.scale(source, (EMOTE_SIZE, EMOTE_SIZE))
-                self._emote_cache[key] = sprite
-            age = emote.duration - emote.life
-            fade_in = min(1.0, age / 0.3)
-            fade_out = min(1.0, emote.life / 0.45)
-            alpha = max(0, min(255, int(255 * min(fade_in, fade_out))))
-            faded = sprite.copy()
-            # Bake the fade into the per-pixel alpha: surface-level set_alpha
-            # shows up as a dark box on some pygame builds.
-            faded.fill((255, 255, 255, alpha), special_flags=pygame.BLEND_RGBA_MULT)
-            surface.blit(faded, faded.get_rect(center=self._emote_center(emote)))
-
-    def _draw_ready(self, surface: pygame.Surface) -> None:
-        banner = assets.scaled_by("UI/textGetReady.png", 0.8)
-        bob = math.sin(self.hint_phase * 3.0) * 4
-        surface.blit(banner, banner.get_rect(center=(VIRTUAL_W // 2, 150 + bob)))
-
-        hand = assets.image("UI/tap.png") if int(self.hint_phase * 3) % 2 else assets.image("UI/tapTick.png")
-        surface.blit(hand, hand.get_rect(center=(int(self.plane.x + 70), int(self.plane.y + 60))))
-        self.fonts.draw(
-            surface, t("play.tap"), (VIRTUAL_W // 2, VIRTUAL_H - 110), "body", WHITE,
-            align="center", outline=INK, outline_width=2,
-        )
-
-    # -- game over ---------------------------------------------------------
-    def _draw_over(self, surface: pygame.Surface) -> None:
-        ease = 1.0 - (1.0 - self.over_anim) ** 3
-        draw_dim(surface, int(150 * ease))
-
-        title = assets.scaled_by("UI/textGameOver.png", 0.72)
-        surface.blit(title, title.get_rect(center=(VIRTUAL_W // 2, int(60 + 40 * (1 - ease)))))
-
-        panel = pygame.Rect(0, 0, 438, 214)
-        panel.center = (VIRTUAL_W // 2, int(236 + 60 * (1 - ease)))
-        draw_panel(surface, panel)
-
-        # medal on the left
-        medal_center = (panel.x + 78, panel.y + 88)
-        if self.medal:
-            medal = assets.scaled_by(f"UI/medal{self.medal.capitalize()}.png", 0.74)
-            surface.blit(medal, medal.get_rect(center=medal_center))
-            caption = t("play.medal")
-        else:
-            circle = pygame.Rect(0, 0, 84, 84)
-            circle.center = medal_center
-            draw_soft_rect(surface, circle, (0, 0, 0, 40), radius=42)
-            caption = t("play.no_medal")
-        self.fonts.draw(surface, caption, (medal_center[0], panel.y + 140), "tiny", INK_SOFT,
-                        align="center", scale=self.fonts.fit_scale(caption, "tiny", 132))
-
-        # a thin rule splits the medal from the numbers
-        rule = pygame.Rect(panel.x + 150, panel.y + 26, 2, panel.h - 74)
-        draw_soft_rect(surface, rule, (0, 0, 0, 40), radius=1)
-
-        # numbers on the right
-        left = panel.x + 172
-        right_edge = panel.right - 24
-        self.fonts.draw(surface, t("common.score"), (left, panel.y + 30), "tiny", INK_SOFT)
-        score_w = assets.hud_number_width(self.score, OVER_NUMBER_SCALE)
-        self._draw_number(surface, self.score, (right_edge - score_w // 2, panel.y + 56),
-                          OVER_NUMBER_SCALE)
-        self.fonts.draw(surface, t("common.best"), (left, panel.y + 92), "tiny", INK_SOFT)
-        best = self.profile.best_for(self.difficulty)
-        best_w = assets.hud_number_width(best, OVER_NUMBER_SCALE)
-        self._draw_number(surface, best, (right_edge - best_w // 2, panel.y + 96),
-                          OVER_NUMBER_SCALE)
-
-        star = assets.scaled_by("starGold.png", 0.5)
-        surface.blit(star, (left, panel.y + 126))
-        self.fonts.draw(surface, f"+{self.stars}", (left + 30, panel.y + 128), "body", INK,
-                        bold=True)
-
-        # footer: the small print for this run
-        strip = pygame.Rect(panel.x + 18, panel.bottom - 56, panel.w - 36, 38)
-        draw_soft_rect(surface, strip, (0, 0, 0, 28), radius=9)
-        minutes, seconds = divmod(int(self.run_time), 60)
-        cells = (
-            (t("play.f_distance"), f"{int(self.distance)} M"),
-            (t("play.f_perfect"), str(self.perfects)),
-            (t("play.f_time"), f"{minutes}:{seconds:02d}"),
-            (t("play.f_biomes"), f"{len(self.biomes_seen)}/5"),
-        )
-        cell_w = strip.w // len(cells)
-        for index, (label, value) in enumerate(cells):
-            cx = strip.x + cell_w // 2 + index * cell_w
-            if index:
-                pygame.draw.rect(surface, (0, 0, 0, 40),
-                                 pygame.Rect(strip.x + index * cell_w, strip.y + 7, 1, strip.h - 14))
-            self.fonts.draw(surface, label, (cx, strip.y + 5), "tiny", INK_SOFT, align="center",
-                            scale=self.fonts.fit_scale(label, "tiny", cell_w - 10))
-            self.fonts.draw(surface, value, (cx, strip.y + 19), "tiny", INK, align="center",
-                            bold=True, scale=self.fonts.fit_scale(value, "tiny", cell_w - 10, True))
-
-        if self.is_record and self.score > 0:
-            pulse = 0.5 + 0.5 * math.sin(self.hint_phase * 6)
-            ribbon = pygame.Rect(0, 0, 236, 34)
-            ribbon.center = (panel.centerx, panel.bottom - 2)
-            draw_soft_rect(surface, ribbon, (*INK, 235), radius=10, border=3, border_color=PAPER)
-            label = t("play.new_best")
-            self.fonts.draw(
-                surface, label, (ribbon.centerx, ribbon.centery), "body",
-                (255, int(190 + 50 * pulse), 70), align="center", valign="center", bold=True,
-                scale=self.fonts.fit_scale(label, "body", ribbon.w - 26, bold=True),
-            )
-
-        self.widgets.draw(surface, self.app)

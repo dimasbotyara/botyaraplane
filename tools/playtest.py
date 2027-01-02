@@ -21,6 +21,8 @@ sys.path.insert(0, str(ROOT))
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
 os.environ.setdefault("BOTYARAPLANE_DATA_DIR", "/tmp/botyaraplane-playtest")
+# Autopilot measures simulation, not chiptune synthesis or audio hardware.
+os.environ.setdefault("BOTYARAPLANE_DISABLE_AUDIO", "1")
 
 from botyaraplane.app import App  # noqa: E402
 from botyaraplane.constants import DIFFICULTY_ORDER, VIRTUAL_H  # noqa: E402
@@ -45,25 +47,29 @@ def autopilot(play: PlayScene) -> None:
 def run(difficulty: str, seconds: float = 70.0, seed: int = 1) -> dict:
     random.seed(seed)
     app = App()
-    app.settings.difficulty = difficulty
-    play = PlayScene(app)
-    app.push(play)
-    play._flap()
-    for _ in range(int(seconds * 60)):
-        autopilot(play)
-        app._update(1 / 60)
-        if play.state not in ("ready", "playing"):
-            break
-    return {
-        "difficulty": difficulty,
-        "seed": seed,
-        "score": play.score,
-        "stars": play.stars,
-        "perfects": play.perfects,
-        "time": round(play.run_time, 1),
-        "distance": int(play.distance),
-        "state": play.state,
-    }
+    try:
+        app.settings.difficulty = difficulty
+        play = PlayScene(app)
+        app.push(play)
+        play._flap()
+        for _ in range(int(seconds * 60)):
+            autopilot(play)
+            app._update(1 / 60)
+            if play.state not in ("ready", "playing"):
+                break
+        return {
+            "difficulty": difficulty,
+            "seed": seed,
+            "score": play.score,
+            "stars": play.stars,
+            "perfects": play.perfects,
+            "time": round(play.run_time, 1),
+            "distance": int(play.distance),
+            "state": play.state,
+        }
+    finally:
+        # Keep pygame/font caches alive for the next simulated run.
+        app.shutdown(quit_pygame=False)
 
 
 def main() -> int:
