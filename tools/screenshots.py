@@ -28,6 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
 os.environ.setdefault("BOTYARAPLANE_DATA_DIR", "/tmp/botyaraplane-shots")
+os.environ.setdefault("BOTYARAPLANE_DISABLE_AUDIO", "1")
 
 import pygame  # noqa: E402
 

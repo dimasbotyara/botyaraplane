@@ -18,19 +18,31 @@ from ..constants import (
     YELLOW,
 )
 from ..i18n import LANGUAGE_NAMES, LANGUAGES, set_language, t
-from ..settings import FONT_CHOICES, FONT_LABELS, PARTICLE_CHOICES, SCALE_CHOICES
-from ..ui import Button, OptionRow, SliderRow, TextRow, ToggleRow, WidgetList, draw_panel, draw_soft_rect
+from ..settings import (
+    DEFAULT_KEYBINDS,
+    FONT_CHOICES,
+    FONT_LABELS,
+    KEYBIND_ACTIONS,
+    MODE_CHOICES,
+    PARTICLE_CHOICES,
+    SCALE_CHOICES,
+)
+from ..ui import Button, OptionRow, SliderRow, TextRow, ToggleRow, WidgetList, draw_dim, draw_panel, draw_soft_rect
 from .. import paths
 from .common import OverlayScene
 
-TABS = ("game", "audio", "video", "data")
+TABS = ("game", "audio", "video", "data", "controls")
 TAB_LABELS = {
     "game": {"en": "GAME", "ru": "ИГРА"},
     "audio": {"en": "AUDIO", "ru": "ЗВУК"},
     "video": {"en": "VIDEO", "ru": "ЭКРАН"},
     "data": {"en": "DATA", "ru": "ДАННЫЕ"},
+    "controls": {"en": "KEYS", "ru": "КЛАВИШИ"},
 }
-TAB_ICONS = {"game": ICON_GEAR, "audio": ICON_AUDIO, "video": ICON_EYE, "data": ICON_TRASH}
+TAB_ICONS = {
+    "game": ICON_GEAR, "audio": ICON_AUDIO, "video": ICON_EYE,
+    "data": ICON_TRASH, "controls": ICON_GEAR,
+}
 
 
 class SettingsScene(OverlayScene):
@@ -44,6 +56,7 @@ class SettingsScene(OverlayScene):
         self.confirm: WidgetList | None = None
         self.flash_message = ""
         self.flash_timer = 0.0
+        self.capture_action: str | None = None
         super().__init__(app)
 
     # ------------------------------------------------------------------ build
@@ -69,12 +82,18 @@ class SettingsScene(OverlayScene):
 
     def switch_tab(self, key: str) -> None:
         if key != self.tab:
+            self.capture_action = None
             self.tab = key
             self.widgets.index = TABS.index(key)
             self._build_rows()
 
     def _row_rect(self, index: int) -> pygame.Rect:
-        return pygame.Rect(self.panel.x + 26, self.panel.y + 78 + index * 44, self.panel.w - 52, 38)
+        # Seven compact rows fit above the Back button without scrolling.
+        compact = self.tab in ("game", "controls")
+        spacing = 38 if compact else 44
+        height = 32 if compact else 38
+        return pygame.Rect(self.panel.x + 26, self.panel.y + 78 + index * spacing,
+                           self.panel.w - 52, height)
 
     def _build_rows(self) -> None:
         self.rows.clear()
@@ -102,24 +121,41 @@ class SettingsScene(OverlayScene):
                 lambda v: t(f"difficulty.{v}"),
             ))
             self.rows.add(OptionRow(
-                self._row_rect(2), lambda: t("settings.font"), list(FONT_CHOICES),
+                self._row_rect(2), lambda: t("settings.mode"), list(MODE_CHOICES),
+                lambda: settings.mode,
+                lambda v: (setattr(settings, "mode", v), mark()),
+                lambda v: t(f"mode.{v}"),
+            ))
+            self.rows.add(OptionRow(
+                self._row_rect(3), lambda: t("settings.font"), list(FONT_CHOICES),
                 lambda: settings.ui_font,
                 lambda v: app.set_font_face(v),
                 lambda v: FONT_LABELS.get(v, v),
             ))
             self.rows.add(OptionRow(
-                self._row_rect(3), lambda: t("settings.particles"), list(PARTICLE_CHOICES),
+                self._row_rect(4), lambda: t("settings.particles"), list(PARTICLE_CHOICES),
                 lambda: settings.particles,
                 lambda v: (setattr(settings, "particles", v), mark()),
                 lambda v: t(f"particles.{v}"),
             ))
             self.rows.add(ToggleRow(
-                self._row_rect(4), lambda: t("settings.shake"),
+                self._row_rect(5), lambda: t("settings.shake"),
                 lambda: settings.screen_shake,
                 lambda v: (setattr(settings, "screen_shake", v), mark()),
             ))
+            self.rows.add(ToggleRow(
+                self._row_rect(6), lambda: t("settings.flash"),
+                lambda: settings.screen_flash,
+                lambda v: (setattr(settings, "screen_flash", v), mark()),
+            ))
 
         elif self.tab == "audio":
+            def set_muted(value: bool) -> None:
+                if value != settings.muted:
+                    app.toggle_mute()
+                else:
+                    app.audio.apply_volumes()
+
             def volume_setter(name: str):
                 def setter(value: float) -> None:
                     setattr(settings, name, round(value, 3))
@@ -134,36 +170,78 @@ class SettingsScene(OverlayScene):
             self.rows.add(SliderRow(self._row_rect(2), lambda: t("settings.sfx"),
                                     lambda: settings.sfx_volume, volume_setter("sfx_volume")))
             self.rows.add(ToggleRow(
-                self._row_rect(3), lambda: "MUTE (M)" if settings.language == "en" else "ТИШИНА (M)",
-                lambda: settings.muted,
-                lambda v: (setattr(settings, "muted", v), app.audio.apply_volumes(), mark()),
+                self._row_rect(3), lambda: t("settings.mute"),
+                lambda: settings.muted, set_muted,
             ))
 
         elif self.tab == "video":
             def set_scale(value: int) -> None:
                 settings.window_scale = value
+                settings.window_size = None
+                settings.fit_window = False
                 settings.fullscreen = False
                 mark()
                 app.apply_display()
 
+            def set_fit(value: bool) -> None:
+                settings.fit_window = value
+                settings.window_size = None
+                settings.fullscreen = False
+                mark()
+                app.apply_display()
+
+            def set_fullscreen(value: bool) -> None:
+                # Use the same geometry-preserving path as F11. In particular,
+                # leaving fullscreen must restore a manually resized window (or
+                # fit-to-desktop), rather than silently falling back to scale 2.
+                if value != settings.fullscreen:
+                    app.toggle_fullscreen()
+                else:
+                    mark()
+
             self.rows.add(OptionRow(
                 self._row_rect(0), lambda: t("settings.scale"), list(SCALE_CHOICES),
-                lambda: settings.window_scale, set_scale, lambda v: f"{v}X  ({800 * v}×{480 * v})",
+                lambda: settings.window_scale, set_scale,
+                lambda v: (t("settings.custom_size") if settings.window_size is not None
+                           else f"{v}X  ({800 * v}×{480 * v})"),
             ))
             self.rows.add(ToggleRow(
-                self._row_rect(1), lambda: t("settings.fullscreen"),
-                lambda: settings.fullscreen,
-                lambda v: (setattr(settings, "fullscreen", v), mark(), app.apply_display()),
+                self._row_rect(1), lambda: t("settings.fit_window"),
+                lambda: settings.fit_window, set_fit,
             ))
             self.rows.add(ToggleRow(
-                self._row_rect(2), lambda: t("settings.cursor"),
+                self._row_rect(2), lambda: t("settings.fullscreen"),
+                lambda: settings.fullscreen, set_fullscreen,
+            ))
+            self.rows.add(ToggleRow(
+                self._row_rect(3), lambda: t("settings.cursor"),
                 lambda: settings.custom_cursor,
                 lambda v: (setattr(settings, "custom_cursor", v), app.cursor.set_enabled(v), mark()),
             ))
             self.rows.add(ToggleRow(
-                self._row_rect(3), lambda: t("settings.fps"),
+                self._row_rect(4), lambda: t("settings.fps"),
                 lambda: settings.show_fps,
                 lambda v: (setattr(settings, "show_fps", v), mark()),
+            ))
+            self.rows.add(ToggleRow(
+                self._row_rect(5), lambda: t("settings.ghost"),
+                lambda: settings.ghost,
+                lambda v: (setattr(settings, "ghost", v), mark()),
+            ))
+
+        elif self.tab == "controls":
+            labels = {"flap": "settings.flap", "pause": "settings.pause", "mute": "settings.mute"}
+            for index, action in enumerate(KEYBIND_ACTIONS):
+                self.rows.add(Button(
+                    self._row_rect(index),
+                    lambda a=action: (t("settings.press_key") if self.capture_action == a
+                                      else f"{t(labels[a])}: {self._key_label(a)}"),
+                    lambda app, a=action: self.begin_capture(a),
+                ))
+            self.rows.add(TextRow(self._row_rect(3), lambda: t("settings.key_hint"), lambda: ""))
+            self.rows.add(Button(
+                self._row_rect(4), lambda: t("settings.reset_keys"),
+                lambda app: self.reset_keys(),
             ))
 
         else:  # data
@@ -178,6 +256,21 @@ class SettingsScene(OverlayScene):
                 icon=ICON_TRASH,
             )
             self.rows.add(reset)
+
+    # ------------------------------------------------------------------ key capture
+    def _key_label(self, action: str) -> str:
+        key = self.settings.keybinds.get(action, DEFAULT_KEYBINDS[action])
+        return pygame.key.name(key).upper()
+
+    def begin_capture(self, action: str) -> None:
+        self.capture_action = action
+        self.audio.suppress_hover()
+
+    def reset_keys(self) -> None:
+        self.settings.keybinds = dict(DEFAULT_KEYBINDS)
+        self.settings.touch()
+        self.capture_action = None
+        self._build_rows()
 
     # ------------------------------------------------------------------ reset flow
     def ask_reset(self) -> None:
@@ -211,6 +304,22 @@ class SettingsScene(OverlayScene):
 
     # ------------------------------------------------------------------ frame
     def handle_event(self, event: pygame.event.Event) -> bool:
+        if self.capture_action is not None:
+            if event.type == pygame.KEYDOWN:
+                if getattr(event, "repeat", False):
+                    return True
+                if event.key == pygame.K_ESCAPE:
+                    self.capture_action = None
+                else:
+                    self.settings.bind(self.capture_action, event.key)
+                    self.audio.play("ui_toggle", 0.7)
+                    self.capture_action = None
+                self._build_rows()
+                return True
+            if event.type == pygame.MOUSEBUTTONDOWN:
+                self.capture_action = None
+                self._build_rows()
+                return True
         if self.confirm is not None:
             if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
                 self.cancel_reset()
@@ -249,9 +358,7 @@ class SettingsScene(OverlayScene):
                 draw_soft_rect(surface, marker, INK, radius=3)
                 draw_soft_rect(surface, marker.inflate(-6, -2), YELLOW, radius=2)
             else:
-                veil = pygame.Surface(widget.rect.size, pygame.SRCALPHA)
-                veil.fill((20, 20, 30, 70))
-                surface.blit(veil, widget.rect.topleft)
+                draw_soft_rect(surface, widget.rect, (20, 20, 30, 70), radius=6)
         self.rows.draw(surface, self.app)
 
         if self.tab == "data":
@@ -271,9 +378,7 @@ class SettingsScene(OverlayScene):
             self._draw_confirm(surface)
 
     def _draw_confirm(self, surface: pygame.Surface) -> None:
-        veil = pygame.Surface((VIRTUAL_W, VIRTUAL_H), pygame.SRCALPHA)
-        veil.fill((10, 12, 20, 170))
-        surface.blit(veil, (0, 0))
+        draw_dim(surface, 170, (10, 12, 20))
         draw_panel(surface, self.confirm_box)
         self.fonts.draw(
             surface, t("settings.reset_q"),

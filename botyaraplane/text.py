@@ -7,6 +7,8 @@ tuned so that all four faces end up with a comparable cap height for the same ro
 
 from __future__ import annotations
 
+from functools import lru_cache
+
 import pygame
 
 from .assets import assets
@@ -24,6 +26,16 @@ ROLE_SIZES: dict[str, dict[str, int]] = {
 
 #: faces that ship a real bold cut
 BOLD_FACE = {"pixeloid": "pixeloid_bold"}
+
+
+@lru_cache(maxsize=16)
+def _outline_offsets(width: int) -> tuple[tuple[int, int], ...]:
+    return tuple(
+        (dx, dy)
+        for dx in range(-width, width + 1)
+        for dy in range(-width, width + 1)
+        if dx or dy
+    )
 
 
 class FontBook:
@@ -93,9 +105,7 @@ class FontBook:
         if outline:
             ring = font.render(text, False, outline)
             w = outline_width
-            offsets = [(dx, dy) for dx in range(-w, w + 1)
-                       for dy in range(-w, w + 1) if dx or dy]
-            for dx, dy in offsets:
+            for dx, dy in _outline_offsets(w):
                 surface.blit(ring, (pad_x + dx, pad_y + dy))
         surface.blit(base, (pad_x, pad_y))
 

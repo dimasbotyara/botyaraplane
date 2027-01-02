@@ -70,8 +70,7 @@ def draw_word(
         offset = math.sin(wave + index * 0.55) * amplitude
         y = int(center[1] - scaled.get_height() / 2 + offset)
         if shadow:
-            ghost = scaled.copy()
-            ghost.fill((0, 0, 0, 90), special_flags=pygame.BLEND_RGBA_MULT)
+            ghost = assets.tinted(scaled, (0, 0, 0, 90))
             surface.blit(ghost, (x + 3, y + 5))
         surface.blit(scaled, (x, y))
         top = min(top, y)
@@ -127,7 +126,9 @@ class Backdrop:
         self.plane.angle = math.sin(self.flight_phase * 1.3 + 1.2) * 9.0
         self.plane.frame_time += dt
         if random.random() < dt * 9:
-            self.particles.puff(self.plane.x - 28, self.plane.y + 12, 1, speed=25)
+            from ..constants import PLANE_TRAILS
+            self.particles.puff(self.plane.x - 28, self.plane.y + 12, 1, speed=25,
+                                color=PLANE_TRAILS.get(self.plane.color, WHITE))
         self.particles.update(dt, self.speed * 0.4)
 
     def draw(self, surface: pygame.Surface) -> None:

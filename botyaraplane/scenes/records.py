@@ -105,8 +105,10 @@ class RecordsScene(OverlayScene):
                 plane = assets.scaled_by(f"Planes/plane{record.get('plane', 'Blue')}1.png", 0.28)
                 surface.blit(plane, (row.x + 168, row.centery - 10))
                 mode = t(f"difficulty.{record.get('difficulty', 'normal')}")
+                if record.get("mode") in ("daily", "purist"):
+                    mode += " · " + t(f"mode.{record['mode']}")
                 self.fonts.draw(surface, mode, (row.x + 214, row.centery), "tiny", INK_SOFT,
-                                valign="center")
+                                valign="center", scale=self.fonts.fit_scale(mode, "tiny", 142))
                 self.fonts.draw(surface, record.get("date", ""), (row.right - 10, row.centery),
                                 "tiny", INK_SOFT, align="right", valign="center")
                 y += self.row_step

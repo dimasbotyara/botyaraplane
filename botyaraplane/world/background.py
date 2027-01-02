@@ -162,18 +162,19 @@ class Background:
             self.tint[i] += (target - self.tint[i]) * min(1.0, dt * 1.6)
 
     def draw(self, surface: pygame.Surface) -> None:
+        # Quantise the slowly transitioning tint so the tinted surfaces remain
+        # cache-friendly. Tinting the sprites avoids a full-screen blend pass.
+        tint = tuple(max(0, min(255, int(round(c / 8) * 8))) for c in self.tint)
         sky = assets.image("background.png")
+        if tint != (255, 255, 255):
+            sky = assets.tinted(sky, (*tint, 255))
         x = -int(self.offset)
         surface.blit(sky, (x, 0))
         surface.blit(sky, (x + VIRTUAL_W, 0))
 
         for cloud in self.clouds:
             # per-pixel alpha only — never surface-level set_alpha
-            surface.blit(self._cloud_image(cloud.big, cloud.scale, cloud.alpha),
-                         (int(cloud.x), int(cloud.y)))
-
-        tint = tuple(int(max(0, min(255, c))) for c in self.tint)
-        if tint != (255, 255, 255):
-            veil = pygame.Surface((VIRTUAL_W, VIRTUAL_H))
-            veil.fill(tint)
-            surface.blit(veil, (0, 0), special_flags=pygame.BLEND_RGB_MULT)
+            cloud_surface = self._cloud_image(cloud.big, cloud.scale, cloud.alpha)
+            if tint != (255, 255, 255):
+                cloud_surface = assets.tinted(cloud_surface, (*tint, 255))
+            surface.blit(cloud_surface, (int(cloud.x), int(cloud.y)))

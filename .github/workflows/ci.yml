@@ -1,0 +1,102 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    name: Python ${{ matrix.python }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+      - name: Install game and test dependencies
+        run: python -m pip install --upgrade pip && python -m pip install ".[dev]"
+      - name: Unit and regression tests
+        run: python -m unittest discover -s tests -q
+      - name: Autopilot playtest
+        run: python tools/playtest.py 70
+
+  wheel:
+    name: Wheel with bundled assets
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Build source and wheel distributions
+        run: python -m pip install --upgrade pip build && python -m build
+      - name: Check required assets
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          wheel = next(Path('dist').glob('*.whl'))
+          with ZipFile(wheel) as archive:
+              names = set(archive.namelist())
+          required = {
+              'botyaraplane/app.py',
+              'assets/kenney_tappy-plane/PNG/Planes/planeBlue1.png',
+              'assets/fonts/pixeloid/PixeloidSans.ttf',
+              'assets/kenney_digital-audio/Audio/phaseJump1.ogg',
+          }
+          assert required <= names, required - names
+          print(f'{wheel}: {len(names)} files, required assets present')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: botyaraplane-distributions
+          path: dist/*
+
+  executable:
+    name: Standalone executable
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install package dependencies
+        run: python -m pip install --upgrade pip && python -m pip install ".[package]"
+      - name: Build executable
+        run: python -m PyInstaller --clean --distpath dist/executable --workpath build/pyinstaller packaging/botyaraplane.spec
+      - name: Smoke-test executable
+        env:
+          SDL_VIDEODRIVER: dummy
+          SDL_AUDIODRIVER: dummy
+          BOTYARAPLANE_DATA_DIR: ${{ runner.temp }}/botyaraplane-smoke
+          BOTYARAPLANE_DISABLE_AUDIO: "1"
+        run: |
+          python - <<'PY'
+          import os
+          import subprocess
+
+          try:
+              result = subprocess.run(
+                  ["dist/executable/botyaraplane"],
+                  env=os.environ,
+                  timeout=8,
+                  check=False,
+              )
+          except subprocess.TimeoutExpired:
+              # A running game is the expected outcome for the smoke test.
+              pass
+          else:
+              if result.returncode:
+                  raise SystemExit(result.returncode)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: botyaraplane-executable
+          path: dist/executable/botyaraplane

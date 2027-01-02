@@ -74,7 +74,10 @@ class Ground:
             if candidate[0] > x:
                 break
             segment = candidate  # right-most start not beyond x wins (matches draw order)
-        tops = _heightmap(segment[1])
+        name = segment[1]
+        tops = _TOP_CACHE.get(name)
+        if tops is None:
+            tops = _heightmap(name)
         column = int(x - segment[0])
         column = max(0, min(len(tops) - 1, column))
         return float(self.top + tops[column])

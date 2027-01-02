@@ -1,4 +1,4 @@
-"""BOTYARA PLANE — a pixel-flavoured flappy-style arcade game built with pygame.
+"""BOTYARA PLANE — a pixel-flavoured flappy-style arcade game built with pygame-ce.
 
 The package is split into small modules:
 
@@ -8,5 +8,5 @@ The package is split into small modules:
 * :mod:`botyaraplane.ui`       — buttons, sliders, cursor, toasts
 """
 
-__version__ = "0.1.3"
+__version__ = "0.1.4"
 __all__ = ["__version__"]

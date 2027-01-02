@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import random
 
 import pygame
@@ -89,12 +90,16 @@ class ObstacleField:
         # Seed once from the global RNG (so tools can seed a run), then keep
         # obstacle rolls independent of particles, sound and other cosmetics.
         self.random = rng if rng is not None else random.Random(random.getrandbits(64))
+        # A supplied RNG is used by daily/seeded runs. Pickups must use the same
+        # determinism too: their phase affects both bobbing and collision rects.
+        self._deterministic = rng is not None
         self.pairs: list[RockPair] = []
         self.stars: list[Star] = []
         self.powerups: list[PowerUp] = []
         self.spawned = 0
         self.last_gap_center = PLANE_START_Y
         self.enabled = True
+        self.powerups_enabled = True
 
     # ------------------------------------------------------------------ setup
     def reset(self, theme: Theme | None = None) -> None:
@@ -135,9 +140,14 @@ class ObstacleField:
 
         if self.random.random() < self.config["star_chance"]:
             self._spawn_stars(pair)
-        if self.random.random() < POWERUP_CHANCE and self.spawned > 2:
+        powerup_roll = self.random.random()
+        if powerup_roll < POWERUP_CHANCE and self.spawned > 2:
+            # Keep drawing the kind even in purist mode: disabling a reward must
+            # not shift the RNG stream and change later rocks or star clusters.
             kind = self.random.choice(("shield", "slowmo", "magnet"))
-            self.powerups.append(PowerUp(x + ROCK_W / 2 + 150, pair.gap_center, kind))
+            if self.powerups_enabled:
+                phase = (self.spawned * 1.37) % math.tau if self._deterministic else None
+                self.powerups.append(PowerUp(x + ROCK_W / 2 + 150, pair.gap_center, kind, phase=phase))
         return pair
 
     def _spawn_stars(self, pair: RockPair) -> None:
@@ -146,9 +156,20 @@ class ObstacleField:
         count = 1 if roll > 0.72 else self.random.choice((1, 2, 3))
         base_x = pair.x + ROCK_W / 2
         spread = min(70.0, pair.gap_h * 0.3)
+        # Rare gold/silver clusters sit near a lip of the gap: a larger reward
+        # for taking a risk, while ordinary clusters remain in the safe centre.
+        risky = roll > 0.86
+        if risky:
+            center_y = (pair.gap_top + 18.0 if self.random.random() < 0.5
+                        else pair.gap_top + pair.gap_h - 18.0)
+        else:
+            center_y = pair.gap_center
         for i in range(count):
             offset = (i - (count - 1) / 2) * (spread / max(1, count - 1) if count > 1 else 0)
-            self.stars.append(Star(base_x, pair.gap_center + offset, kind))
+            y = max(pair.gap_top + 12.0,
+                    min(pair.gap_top + pair.gap_h - 12.0, center_y + offset))
+            phase = (pair.index * 1.71 + i * 2.13) % math.tau if self._deterministic else None
+            self.stars.append(Star(base_x, y, kind, phase=phase))
 
     def ensure_ahead(self, difficulty_bonus: float = 0.0) -> None:
         if not self.enabled:
