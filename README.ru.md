@@ -162,7 +162,7 @@ python main.py
 main.py                  точка входа
 pyproject.toml           зависимость pygame-ce, консольная команда и metadata wheel
 packaging/               PyInstaller spec для standalone-сборки
-.github/workflows/       CI с тестами, автопилотом, пакетами и standalone-сборкой
+.github/workflows/       CI с тестами, автопилотом, пакетами и Linux/Windows standalone-сборкой
 botyaraplane/
   app.py                 окно, фиксированный шаг, стек сцен, канвас 800×480
   constants.py           палитра, физика, таблицы сложности, id курсоров
@@ -211,10 +211,14 @@ python tools/screenshots.py     # head-less пересобирает все эк
 python tools/screenshots.py out # ...или в любую другую папку
 python -m pip install build && python -m build  # source distribution + wheel в dist/
 
-# standalone executable (из корня репозитория)
+# standalone executable (из корня репозитория; в Windows результат — dist/botyaraplane.exe)
 python -m pip install ".[package]"
 pyinstaller --clean packaging/botyaraplane.spec
 ```
+
+Для будущих релизов manual workflow **Release assets** собирает Linux и Windows
+исполняемые файлы для выбранного tag. Windows-ассет называется
+`botyaraplane-<version>-windows-x86_64.exe`.
 
 Оба запускаются с dummy-драйверами SDL, поэтому работают по SSH и в CI. Скрипт
 скриншотов сеет ГСЧ и ставит сценарии (смена биома, полный HUD бонусов, карточка
