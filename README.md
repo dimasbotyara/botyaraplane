@@ -155,7 +155,7 @@ An award toast sliding in over the menu:
 main.py                  entry point
 pyproject.toml           pygame-ce dependency, console script and wheel metadata
 packaging/               PyInstaller standalone-build spec
-.github/workflows/       unit, autopilot, distribution and executable CI
+.github/workflows/       unit, autopilot, distribution and Linux/Windows executable CI
 botyaraplane/
   app.py                 window, fixed-step loop, scene stack, 800×480 virtual canvas
   constants.py           palette, physics, difficulty tables, cursor-tile ids
@@ -203,10 +203,14 @@ python tools/screenshots.py     # re-render every screen head-less into docs/scr
 python tools/screenshots.py out # ...or into any other folder
 python -m pip install build && python -m build  # source distribution + wheel in dist/
 
-# standalone executable (from the repository root)
+# standalone executable (from the repository root; Windows writes dist/botyaraplane.exe)
 python -m pip install ".[package]"
 pyinstaller --clean packaging/botyaraplane.spec
 ```
+
+For future releases, the manual **Release assets** workflow builds both Linux and
+Windows executables for the selected tag. The Windows release asset is named
+`botyaraplane-<version>-windows-x86_64.exe`.
 
 Both run with the dummy SDL drivers, so they work over SSH and in CI. The screenshot
 script seeds the RNG and stages its situations (snow biome, full power-up HUD, NEW RECORD
